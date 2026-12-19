@@ -417,6 +417,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant `train_rl.py` |
 | `debug_vision.py` | **Affiche ce que la vision détecte** (route, barrières, vitesse), pour vérifier et régler |
 | `tests/test_rl.py` | **Tests** du module RL, sans avoir besoin du jeu |
+| `HISTORIQUE.md` | **Historique du projet** étape par étape, à compléter à chaque étape importante |
 | `RECAP_RL.txt` | **Récapitulatif technique** de tout ce qui a été ajouté pour le RL, écrit pour être lu par une IA |
 | `model_rl.pth` | **Modèle RL** (créé par `train_rl.py`) |
 | `main.py` | **Conduite par l'IA** : capture l'écran, prédit la direction et commande la manette virtuelle. Contient aussi le mode manuel aux flèches |
