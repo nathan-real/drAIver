@@ -509,6 +509,13 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 **Suite :** reprise à la mise à jour 62 avec `--reset-best`, jusqu'à 100.
 
+**Session `run_20261220_113902` (mises à jour 63 à 100, 38 912 images) :**
+- **Le déblocage automatique marche** : 7 déblocages (sortie du pont, respawn refusé, boucles de respawn), la session est allée au bout sans intervention, à part une pause au tout début.
+- **Le critique apprend enfin** : il explique 30 à 49 % des écarts de récompense en fin de session, contre 10 % au début.
+- **La conduite ne progresse pas** : récompense par image autour de 0,65 en moyenne sur 81–100, environ 3 sorties par mise à jour, comme avant. Les mises à jour 71–72 ont été très mauvaises (12 à 18 sorties, vitesse presque nulle : voiture sans doute restée dans l'herbe après un déblocage).
+- **L'IA ne freine toujours pas** (frein moyen 0,01–0,03). Cause trouvée : l'exploration du frein est trop faible. Le frein moyen vaut 0,01 et le hasard a un écart-type de 0,08, donc il ne dépasse le seuil de 0,1 que sur environ 13 % des images, et seulement avec des freinages légers (0,1 à 0,25). L'IA n'essaie jamais un vrai freinage avant un virage, donc elle ne peut pas découvrir que ça évite la sortie.
+- Meilleur modèle : mise à jour 85 (récompense 0,82), dans `model_rl.pth` ; une copie de l'IA par mise à jour dans le dossier de la session.
+
 ---
 
 ## Où en est le projet
