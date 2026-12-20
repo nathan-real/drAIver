@@ -34,6 +34,17 @@ def is_pressed(key):
     return bool(ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000)
 
 
+def keep_awake(enabled=True):
+    """Empêche Windows d'éteindre ou de verrouiller l'écran (et de mettre le PC en veille).
+
+    Sans cela, pendant une longue pause de l'entraînement, l'écran s'éteint et la capture échoue
+    (« BitBlt » : constaté le 20/12/2026 après 28 mises à jour). enabled=False rend la main à Windows.
+    """
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+    flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED if enabled else 0)
+    ctypes.windll.kernel32.SetThreadExecutionState(flags)
+
+
 def press_key(key, hold=0.15):
     """Appuie puis relâche une touche du clavier, pour la fenêtre qui a la main.
 

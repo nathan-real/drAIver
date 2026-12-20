@@ -471,7 +471,7 @@ La caméra capot donne une mesure nettement meilleure, conforme aux images rejou
 - **L'apprentissage reste faible** : la récompense passe de 0,65 à 0,72 (+10 %), mais elle varie de 0,62 à 0,82 d'une mise à jour à l'autre selon la route. L'IA ne s'est pas mise à freiner : le frein moyen de 0,02 ne vient que de l'exploration. Le critique progresse lentement (0,01 → 0,09). Meilleur modèle : mise à jour 24 (`model_rl.pth`, récompense 0,82).
 - **Arrêt** : après la mise à jour 28, un respawn a été refusé et l'entraînement s'est mis en pause. À la reprise, la capture d'écran a échoué (`BitBlt`). C'est typique d'un écran éteint ou verrouillé par la mise en veille de Windows pendant la pause.
 
-**Décision / suite :** en attente de Nathan. Pistes : empêcher la mise en veille de l'écran pendant l'entraînement, regarder conduire `model_rl.pth` avec `play_rl.py`, et accélérer l'apprentissage de l'acteur.
+**Décision / suite :** `train_rl.py` et `play_rl.py` demandent maintenant à Windows de garder l'écran allumé (`windows_io.keep_awake`). Prochaine étape : Nathan regarde conduire `model_rl.pth` avec `play_rl.py`. Si le modèle ne s'est pas abîmé, on accélérera l'apprentissage de l'acteur.
 
 ---
 

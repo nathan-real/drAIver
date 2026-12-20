@@ -106,8 +106,9 @@ def main():
         env = DrivingEnv(game, game, analyzer, RewardTracker(), env_config, clock=game.clock, sleep=game.sleep)
         control = NoControl()
     else:
-        from rl.windows_io import KeyboardControl, ScreenGrabber, VirtualGamepad
+        from rl.windows_io import KeyboardControl, ScreenGrabber, VirtualGamepad, keep_awake
 
+        keep_awake()  # Écran allumé pendant tout l'entraînement (sinon la capture échoue)
         pad = VirtualGamepad(env_config.respawn_mode, env_config.respawn_button, env_config.respawn_key)
         env = DrivingEnv(ScreenGrabber(), pad, analyzer, RewardTracker(), env_config)
         control = KeyboardControl()

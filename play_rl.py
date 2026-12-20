@@ -20,7 +20,8 @@ import torch
 from rl.config import FRAME_TIME, RL_MODEL_PATH, EnvConfig
 from rl.env import FrameStack, action_to_controls, to_model_frame
 from rl.policy import ActorCritic, load_policy
-from rl.windows_io import KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, ScreenGrabber, VirtualGamepad, is_pressed
+from rl.windows_io import (KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, ScreenGrabber, VirtualGamepad,
+                           is_pressed, keep_awake)
 
 
 def manual_commands():
@@ -39,6 +40,7 @@ def main():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     policy = load_policy(args.model, device=device)
+    keep_awake()  # Écran allumé tant que le programme tourne
     screen, pad = ScreenGrabber(), VirtualGamepad()
     stack = FrameStack(policy.n_stack, policy.stack_stride)
 
