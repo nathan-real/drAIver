@@ -15,10 +15,15 @@ import argparse
 import dataclasses
 import time
 
+import cv2
 import torch
 
-from rl.config import FRAME_TIME, RL_MODEL_PATH, EnvConfig
+from rl.calibration import Calibration
+from rl.config import CALIBRATION_PATH, FRAME_TIME, RL_MODEL_PATH, EnvConfig
+from rl.dashboard import Dashboard
 from rl.env import FrameStack, action_to_controls, to_model_frame
+from rl.reward import RewardTracker
+from rl.vision import RoadAnalyzer
 from rl.policy import ActorCritic, load_policy
 from rl.windows_io import (KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, ScreenGrabber, VirtualGamepad,
                            is_pressed, keep_awake)
@@ -35,12 +40,18 @@ def main():
     parser.add_argument("--model", default=RL_MODEL_PATH)
     parser.add_argument("--max-throttle", type=float, default=EnvConfig.max_throttle,
                         help="Mode « toujours à fond » : accélérateur quand l'IA ne freine pas")
+    parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi en direct à droite du jeu")
     args = parser.parse_args()
     env_config = dataclasses.replace(EnvConfig(), max_throttle=args.max_throttle)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     policy = load_policy(args.model, device=device)
     keep_awake()  # Écran allumé tant que le programme tourne
+    # Fenêtre de suivi à droite du jeu, créée avant le clic sur le jeu (sa création peut prendre la main).
+    # Les points sont calculés comme à l'entraînement, pour information seulement.
+    monitor = None if args.sans_suivi else Dashboard()
+    analyzer = RoadAnalyzer(Calibration.load(CALIBRATION_PATH))
+    tracker = RewardTracker()
     screen, pad = ScreenGrabber(), VirtualGamepad()
     stack = FrameStack(policy.n_stack, policy.stack_stride)
 
@@ -53,7 +64,8 @@ def main():
             start_time = time.perf_counter()
 
             # La pile d'images est tenue à jour en permanence, même en conduite manuelle
-            frame = to_model_frame(screen.grab())
+            full = screen.grab()
+            frame = to_model_frame(full)
             if first_frame:
                 stack.reset(frame)
                 first_frame = False
@@ -69,9 +81,21 @@ def main():
             if ai_enabled:
                 observation = torch.from_numpy(stack.get()).unsqueeze(0).to(device)
                 raw, _, _ = policy.act(observation, deterministic=True)
-                pad.send(*action_to_controls(ActorCritic.to_env_action(raw)[0].tolist(), env_config))
+                controls = action_to_controls(ActorCritic.to_env_action(raw)[0].tolist(), env_config)
             else:
-                pad.send(*manual_commands())
+                controls = manual_commands()
+            pad.send(*controls)
+
+            if monitor is not None:
+                small = cv2.resize(full, analyzer.config.frame_size, interpolation=cv2.INTER_AREA)
+                vision = analyzer.analyze(small, time.perf_counter(), screen.speed_reading())
+                outcome = tracker.step(vision, controls[2] if policy.full_throttle else None)
+                monitor.update(*controls, outcome.value, outcome.parts, vision.road_left, vision.road_right,
+                               vision.off_road, outcome.reason or None,
+                               "IA aux commandes (Entrée : reprendre la main)" if ai_enabled
+                               else "Conduite manuelle aux flèches (Entrée : IA)")
+                if outcome.terminated:
+                    tracker.reset()
 
             process_time = time.perf_counter() - start_time
             if FRAME_TIME - process_time > 0:
@@ -81,6 +105,10 @@ def main():
     except KeyboardInterrupt:
         print("\nArrêt. Manette virtuelle relâchée.")
         pad.neutral()
+    finally:
+        screen.close()
+        if monitor is not None:
+            monitor.close()
 
 
 if __name__ == "__main__":

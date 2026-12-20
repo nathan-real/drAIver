@@ -57,6 +57,10 @@
   RewardTracker.step(vision, brake) : brake fourni -> parts road = road_weight(1.0)*road_factor si sur route,
   brake = -brake_weight(2.0)*frein ; pas de speed/slow ; off_road/barrier/terminal et "stuck" inchangés.
   train_rl.py --mode frein|vitesse --max-throttle ; play_rl.py --max-throttle. Journal : colonne mean_brake.
+  Ensuite : sortie de route en 2 niveaux (offroad_max_frames 22 un côté, offroad_both_max_frames 10 les deux),
+  respawn_grace_frames 30, anti-boucle (EnvConfig.loop_*), brake_weight 0.5, actor_lr 1e-4, critic_warmup 10,
+  freinages d'exploration tenus (trainer.ExplorationNoise, brake_noise_hold_frames 8), keep_awake,
+  fenêtre de suivi rl/dashboard.py (Dashboard.update ; collect/train(monitor=) ; --sans-suivi).
   Route = asphalte gris peu saturé ; herbe très saturée jaune-verte ; barrières = clôtures bois SOMBRE brun.
 - dataset/ (non fourni) contient aussi throttle et brake (colonnes du CSV), inutilisés par le supervisé.
 

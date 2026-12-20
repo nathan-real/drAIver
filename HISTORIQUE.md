@@ -485,6 +485,16 @@ La caméra capot donne une mesure nettement meilleure, conforme aux images rejou
 
 **Suite :** reprise de la session à la mise à jour 28, jusqu'à 70.
 
+**Reprise ratée (0 image) :** `play_rl.py` tournait encore. Il pilotait lui aussi une manette virtuelle, et son Entrée (IA on/off) a mis l'entraînement en pause, car les deux programmes lisent le clavier de tout le PC. À retenir : un seul programme qui pilote le jeu à la fois.
+
+**Fenêtre de suivi en direct (demande de Nathan, `rl/dashboard.py`) :** une fenêtre à droite du jeu montre, à chaque image :
+- les commandes envoyées à la manette (direction, accélérateur, frein) ;
+- les points de l'image, détaillés, et le total de l'épisode, avec la raison de la fin du précédent ;
+- la part de route vue dans les zones de passage gauche et droite ;
+- une courbe des points des 10 dernières secondes.
+
+Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à l'entraînement, pour information) ; `--sans-suivi` la désactive. Le texte est dessiné avec Pillow pour avoir les accents, en environ 15 ms par image, dans un budget de 66 ms.
+
 ---
 
 ## Où en est le projet

@@ -55,6 +55,7 @@ def main():
     parser.add_argument("--respawn-button", default=EnvConfig.respawn_button, help="Bouton de la manette (Y, A, B, X...)")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--sim", action="store_true", help="Simulateur à la place du jeu (test de la chaîne)")
+    parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi en direct à droite du jeu")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
 
@@ -99,6 +100,11 @@ def main():
 
     # ---- Monde : vrai jeu ou simulateur
     analyzer = RoadAnalyzer(calibration)
+    monitor = None
+    if not args.sim and not args.sans_suivi:
+        from rl.dashboard import Dashboard
+
+        monitor = Dashboard()  # Créée avant le clic sur le jeu : sa création peut prendre la main
     if args.sim:
         from rl.sim import SimGame
 
@@ -112,7 +118,8 @@ def main():
         pad = VirtualGamepad(env_config.respawn_mode, env_config.respawn_button, env_config.respawn_key)
         env = DrivingEnv(ScreenGrabber(), pad, analyzer, RewardTracker(), env_config)
         control = KeyboardControl()
-        print("Mettez le jeu au premier plan, voiture sur la route.")
+        print("Mettez le jeu au premier plan (cliquez dessus), voiture sur la route.")
+        print("Pendant l'entraînement, Entrée = pause et Échap = arrêt, même depuis le jeu : évitez-les.")
         for remaining in range(5, 0, -1):
             print(f"  démarrage dans {remaining}...", end="\r", flush=True)
             time.sleep(1)
@@ -121,7 +128,8 @@ def main():
     print(f"Appareil : {device} | {ppo_config.rollout_steps} images par mise à jour | "
           f"{ppo_config.critic_warmup_updates} mises à jour d'échauffement du critique")
     train(env, policy, ppo_config, run_dir=None, best_model_path=args.output, n_updates=args.updates,
-          control=control, start_update=start_update, optimizer_state=optimizer_state, best_reward=best_reward)
+          control=control, start_update=start_update, optimizer_state=optimizer_state, best_reward=best_reward,
+          monitor=monitor)
 
 
 if __name__ == "__main__":

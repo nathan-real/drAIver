@@ -535,11 +535,20 @@ def test_collect_pauses_when_respawn_loops():
             self.waits += 1
             return "resume"
 
-    env, control = LoopingEnv(), Control()
+    class Monitor:  # Fenêtre de suivi factice : on compte ce qu'elle reçoit
+        frames, ends = 0, []
+
+        def update(self, steering, throttle, brake, reward, parts, road_left, road_right, off_road, done, status):
+            self.frames += 1
+            if done:
+                self.ends.append(done)
+
+    env, control, monitor = LoopingEnv(), Control(), Monitor()
     policy = ActorCritic(n_stack=2, init_std=(0.1, 0.08), full_throttle=True)
     buffer = RolloutBuffer(12, (6, 27, 128), 2)  # 6 épisodes de 2 images
-    collect(env, policy, buffer, env.reset(), PPOConfig(), control, log=lambda *args: None)
+    collect(env, policy, buffer, env.reset(), PPOConfig(), control, log=lambda *args: None, monitor=monitor)
     assert control.waits == 6 // EnvConfig().loop_episodes
+    assert monitor.frames == 12 and monitor.ends == ["off_road"] * 6
 
 
 def test_training_loop_runs_in_full_throttle_mode():

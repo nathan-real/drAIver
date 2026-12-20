@@ -68,10 +68,20 @@ class ExplorationNoise:
         return noise
 
 
-def collect(env, policy, buffer, obs, config, control, log):
+def show(monitor, info, reward, done_reason=None, status=""):
+    """Envoie une image à la fenêtre de suivi (rl/dashboard.py), s'il y en a une."""
+    if monitor is None:
+        return
+    throttle, brake = info["pedals"]
+    monitor.update(info.get("steering", 0.0), throttle, brake, reward, info.get("reward_parts"),
+                   info.get("road_left"), info.get("road_right"), info.get("off_road", False), done_reason, status)
+
+
+def collect(env, policy, buffer, obs, config, control, log, monitor=None, status=""):
     """Remplit le tampon. Retourne (obs suivante, statistiques, interruption).
 
-    interruption : None, "pause" ou "stop". Après une pause, la collecte en cours est abandonnée."""
+    interruption : None, "pause" ou "stop". Après une pause, la collecte en cours est abandonnée.
+    monitor : fenêtre de suivi en direct (rl/dashboard.py), ou None."""
     device = next(policy.parameters()).device
     stats = {"rewards": 0.0, "speed": 0.0, "brake": 0.0, "episodes": 0, "length": 0, "reasons": Counter()}
     episode_length = 0
@@ -91,6 +101,8 @@ def collect(env, policy, buffer, obs, config, control, log):
         env_action = ActorCritic.to_env_action(raw)[0].cpu().numpy()
         next_obs, reward, terminated, truncated, info = env.step(env_action)
         episode_length += 1
+        done_reason = (info["reason"] if terminated else "timeout") if (terminated or truncated) else None
+        show(monitor, info, reward, done_reason, f"{status} | image {buffer.size + 1}/{buffer.capacity}")
 
         if truncated:
             # Coupure par la limite de durée (pas une vraie fin) : on ajoute la valeur estimée de la suite
@@ -150,8 +162,10 @@ def save_progress_plot(rows, path):
 
 
 def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_updates=100,
-          control=None, log=print, start_update=0, optimizer_state=None, best_reward=-float("inf")):
-    """Entraîne `policy` par PPO. Retourne la liste des lignes du journal."""
+          control=None, log=print, start_update=0, optimizer_state=None, best_reward=-float("inf"), monitor=None):
+    """Entraîne `policy` par PPO. Retourne la liste des lignes du journal.
+
+    monitor : fenêtre de suivi en direct (rl/dashboard.py), ou None."""
     control = control or NoControl()
     device = next(policy.parameters()).device
     run_dir = run_dir or os.path.join(RUNS_DIR, datetime.now().strftime("run_%Y%m%d_%H%M%S"))
@@ -179,7 +193,9 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
             buffer = RolloutBuffer(config.rollout_steps, obs_shape, policy.ACTION_DIM)
             lag_before = env.lag_count
             started = time.perf_counter()
-            obs, stats, interruption = collect(env, policy, buffer, obs, config, control, log)
+            phase = "l'IA apprend" if update + 1 > config.critic_warmup_updates else "échauffement du critique"
+            status = f"Mise à jour {update + 1}/{n_updates} ({phase})"
+            obs, stats, interruption = collect(env, policy, buffer, obs, config, control, log, monitor, status)
 
             if interruption == "stop":
                 break
@@ -197,6 +213,8 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
             buffer.compute_advantages(last_value, config.gamma, config.gae_lambda)
 
             env.pad.neutral()  # La voiture ne reçoit plus d'ordres pendant l'apprentissage
+            if monitor is not None:
+                monitor.update(status=f"Mise à jour {update}/{n_updates} : apprentissage en cours...")
             actor_enabled = update > config.critic_warmup_updates
             ppo_stats = ppo.update(buffer, actor_enabled)
 
@@ -257,5 +275,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
         log("\nArrêt demandé (Ctrl+C).")
     finally:
         env.close()
+        if monitor is not None:
+            monitor.close()
         log(f"Terminé : {update} mises à jour, {total_steps} images. Journal : {csv_path}")
     return rows

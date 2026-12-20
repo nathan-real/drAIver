@@ -182,6 +182,9 @@ class DrivingEnv:
         truncated = (not outcome.terminated) and self.steps >= self.config.max_episode_steps
         info = {
             "speed": vision.speed,
+            "steering": steering,
+            "road_left": vision.road_left,
+            "road_right": vision.road_right,
             "road_score": vision.road_score,
             "off_road": vision.off_road,
             "barrier_contact": vision.barrier_contact,
