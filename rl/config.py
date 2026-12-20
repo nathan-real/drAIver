@@ -167,10 +167,15 @@ class EnvConfig:
     respawn_settle_s: float = 1.2  # Attente après le respawn avant de vérifier
     respawn_retries: int = 3
     respawn_min_road: float = 0.8  # Part de route exigée dans les zones de passage pour valider le respawn
-    # Anti-boucle : si `loop_episodes` épisodes de suite durent moins de `loop_short_steps` images (~3 s),
-    # la voiture est sans doute coincée (respawn au même mauvais endroit) : pause, on demande de l'avancer
+    # Anti-boucle : la voiture est coincée (respawn toujours au même mauvais endroit, par exemple sur un pont
+    # où le modèle n'avance pas) si `loop_episodes` épisodes de suite durent moins de `loop_short_steps`
+    # images (~3 s), ou finissent tous « voiture arrêtée », ou si le respawn échoue.
+    # Déblocage (idée de Nathan) : on coupe l'IA et la voiture roule tout droit à fond pendant
+    # `unstick_seconds`, puis respawn normal. Si elle finit dans l'herbe, R la remet sur la route.
     loop_short_steps: int = 45
     loop_episodes: int = 3
+    unstick_seconds: float = 15.0
+    unstick_throttle: float = 1.0
 
 
 @dataclass

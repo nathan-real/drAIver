@@ -88,7 +88,7 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
     env_config = getattr(env, "config", None)
     loop_short = getattr(env_config, "loop_short_steps", 0)
     loop_limit = getattr(env_config, "loop_episodes", 0)
-    short_in_a_row = 0
+    short_in_a_row = stuck_in_a_row = 0
     noise = ExplorationNoise(policy.ACTION_DIM, getattr(config, "brake_noise_hold_frames", 1))
 
     while not buffer.is_full():
@@ -119,25 +119,54 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
             stats["length"] += episode_length
             stats["reasons"][info["reason"] if terminated else "timeout"] += 1
             short_in_a_row = short_in_a_row + 1 if terminated and episode_length < loop_short else 0
+            stuck_in_a_row = stuck_in_a_row + 1 if terminated and info["reason"] == "stuck" else 0
             episode_length = 0
             noise.reset()
+            blocked = None
             if loop_limit and short_in_a_row >= loop_limit:
-                # Boucle de respawn : la voiture repart toujours du même mauvais endroit
-                env.pad.neutral()
-                log(f"\n{short_in_a_row} épisodes de suite de moins de {loop_short / 15:.0f} s : la voiture semble "
-                    "coincée.\nAvancez-la plus loin avec les flèches du clavier (jeu au premier plan), "
-                    "puis appuyez sur Entrée.")
-                if control.wait_resume() == "stop":
-                    return obs, stats, "stop"
-                short_in_a_row = 0
+                blocked = f"{short_in_a_row} épisodes de suite de moins de {loop_short / 15:.0f} s"
+            elif loop_limit and stuck_in_a_row >= loop_limit:
+                blocked = f"{stuck_in_a_row} fins « voiture arrêtée » de suite"
+            if blocked:
+                # La voiture repart toujours du même mauvais endroit (ex. un pont)
+                short_in_a_row = stuck_in_a_row = 0
+                if not unblock(env, monitor, log, f"{blocked} : la voiture semble coincée."):
+                    log("Avancez-la plus loin avec les flèches du clavier (jeu au premier plan), "
+                        "puis appuyez sur Entrée.")
+                    if control.wait_resume() == "stop":
+                        return obs, stats, "stop"
             try:
                 obs = env.reset()
             except RespawnError as error:
-                log(f"\n{error}\nRemettez la voiture sur la route à la main, puis appuyez sur Entrée.")
+                log(f"\n{error}")
+                if unblock(env, monitor, log, "Respawn refusé."):
+                    try:
+                        obs = env.reset()
+                        continue
+                    except RespawnError as again:
+                        log(f"\n{again}")
+                log("Remettez la voiture sur la route à la main, puis appuyez sur Entrée.")
                 if control.wait_resume() == "stop":
                     return obs, stats, "stop"
                 obs = env.reset()
     return obs, stats, None
+
+
+def unblock(env, monitor, log, why):
+    """Déblocage automatique : IA coupée, tout droit à fond pendant quelques secondes.
+
+    Retourne False si l'environnement ne sait pas le faire (il faut alors une pause humaine)."""
+    if not hasattr(env, "unstick"):
+        env.pad.neutral()
+        log(f"\n{why}")
+        return False
+    seconds = getattr(env.config, "unstick_seconds", 0)
+    log(f"\n{why} Déblocage : tout droit à fond pendant {seconds:.0f} s, IA coupée.")
+    if monitor is not None and getattr(monitor, "last_image", None) is not None:
+        monitor.update(0.0, getattr(env.config, "unstick_throttle", 1.0), 0.0, 0.0, None, None, None, False,
+                       None, f"Déblocage : tout droit {seconds:.0f} s (IA coupée)")
+    env.unstick()
+    return True
 
 
 def save_progress_plot(rows, path):
@@ -254,6 +283,8 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 best_reward = row["reward_per_step"]
                 save_policy(policy, best_model_path)
                 saved = " | meilleur modèle sauvegardé"
+            # Une copie de l'IA à chaque mise à jour : on peut revenir à n'importe quel moment de la session
+            save_policy(policy, os.path.join(run_dir, f"policy_{update:03d}.pth"))
 
             torch.save(
                 {"policy": policy.state_dict(), "update": update, "n_stack": policy.n_stack,

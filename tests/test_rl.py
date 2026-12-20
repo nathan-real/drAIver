@@ -270,6 +270,14 @@ def test_full_throttle_reward_pays_for_road_and_charges_for_brake():
     assert edge.value == 0.0 and off.value < 0 < braking.value + config.brake_weight
 
 
+def test_stopped_car_earns_no_road_points():
+    # Voiture bloquée (ex. sur un pont, ou jeu qui ne lit plus la manette) : pas de points gratuits
+    config = RewardConfig()
+    tracker = RewardTracker(config)
+    stopped = tracker.step(fake_vision(speed=0.0), brake=0.0)
+    assert stopped.parts["road"] == 0.0 and stopped.value <= 0.0
+
+
 def test_reward_episode_endings():
     config = RewardConfig()
     tracker = RewardTracker(config)
@@ -505,7 +513,8 @@ def test_brake_exploration_is_held_over_several_frames():
     assert torch.allclose(raw[0], mean + torch.tensor([0.1, 0.16]), atol=1e-5)
 
 
-def test_collect_pauses_when_respawn_loops():
+def run_looping_collect(reason="off_road", can_unstick=False, episode_steps=2):
+    """Épisodes qui finissent tous au bout de `episode_steps` images (voiture coincée)."""
     from rl.trainer import collect
 
     class Pad:
@@ -513,8 +522,7 @@ def test_collect_pauses_when_respawn_loops():
             pass
 
     class LoopingEnv:
-        """Chaque épisode finit hors route au bout de 2 images (voiture coincée)."""
-        config, pad, steps = EnvConfig(), Pad(), 0
+        config, pad, steps, unsticks = EnvConfig(), Pad(), 0, 0
 
         def reset(self):
             self.steps = 0
@@ -522,8 +530,13 @@ def test_collect_pauses_when_respawn_loops():
 
         def step(self, action):
             self.steps += 1
-            info = {"speed": 0.5, "pedals": (0.6, 0.0), "reason": "off_road"}
-            return np.zeros((6, 27, 128), np.uint8), -1.0, self.steps >= 2, False, info
+            info = {"speed": 0.5, "pedals": (0.6, 0.0), "reason": reason}
+            return np.zeros((6, 27, 128), np.uint8), -1.0, self.steps >= episode_steps, False, info
+
+    if can_unstick:
+        def unstick(self):
+            self.unsticks += 1
+        LoopingEnv.unstick = unstick
 
     class Control:
         waits = 0
@@ -545,10 +558,27 @@ def test_collect_pauses_when_respawn_loops():
 
     env, control, monitor = LoopingEnv(), Control(), Monitor()
     policy = ActorCritic(n_stack=2, init_std=(0.1, 0.08), full_throttle=True)
-    buffer = RolloutBuffer(12, (6, 27, 128), 2)  # 6 épisodes de 2 images
+    buffer = RolloutBuffer(6 * episode_steps, (6, 27, 128), 2)  # 6 épisodes
     collect(env, policy, buffer, env.reset(), PPOConfig(), control, log=lambda *args: None, monitor=monitor)
+    return env, control, monitor
+
+
+def test_collect_pauses_when_respawn_loops_without_unstick():
+    env, control, monitor = run_looping_collect()
     assert control.waits == 6 // EnvConfig().loop_episodes
     assert monitor.frames == 12 and monitor.ends == ["off_road"] * 6
+
+
+def test_collect_unsticks_the_car_when_respawn_loops():
+    env, control, monitor = run_looping_collect(can_unstick=True)
+    assert env.unsticks == 6 // EnvConfig().loop_episodes and control.waits == 0
+
+
+def test_collect_unsticks_the_car_after_repeated_stuck_endings():
+    # Épisodes longs (pas de boucle courte) qui finissent tous « voiture arrêtée » : ex. bloquée sur un pont
+    env, control, monitor = run_looping_collect(reason="stuck", can_unstick=True,
+                                                episode_steps=EnvConfig().loop_short_steps + 5)
+    assert env.unsticks == 6 // EnvConfig().loop_episodes and control.waits == 0
 
 
 def test_training_loop_runs_in_full_throttle_mode():
@@ -562,6 +592,7 @@ def test_training_loop_runs_in_full_throttle_mode():
                      n_updates=2, log=lambda *args: None)
         assert load_policy(os.path.join(folder, "best.pth")).full_throttle
         assert torch.load(os.path.join(folder, "latest.pt"))["full_throttle"]
+        assert load_policy(os.path.join(folder, "policy_002.pth")).full_throttle  # une copie par mise à jour
     assert len(rows) == 2 and all(0.0 <= r["mean_brake"] <= 1.0 for r in rows)
     assert np.isnan(rows[0]["std_throttle"]) and rows[0]["std_brake"] > 0
 

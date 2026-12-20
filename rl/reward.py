@@ -69,8 +69,12 @@ class RewardTracker:
         if vision.off_road:
             parts["off_road"] = -c.offroad_step
         elif brake is not None:
-            # Bonus seulement si la voiture est bien placée : rien au bord de la route
-            parts["road"] = c.road_weight * vision.road_factor
+            # Bonus seulement si la voiture est bien placée (rien au bord de la route) ET roule : une
+            # voiture arrêtée sur la route ne gagne rien (le 20/12/2026, voiture bloquée sur un pont,
+            # jeu sans réaction : 0,94 point par image sans bouger). La mesure de vitesse distingue
+            # bien « arrêtée » de « roule », même si elle n'est pas fiable pour les km/h.
+            moving = vision.speed >= c.stuck_speed
+            parts["road"] = c.road_weight * vision.road_factor if moving else 0.0
         else:
             # Vitesse récompensée seulement si la voiture est bien sur la route
             parts["speed"] = c.speed_weight * min(vision.speed, c.speed_cap) * vision.road_factor

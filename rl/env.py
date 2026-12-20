@@ -162,6 +162,17 @@ class DrivingEnv:
                 self.stack.push(model_frame)
         return self.stack.get()
 
+    def unstick(self):
+        """Déblocage : sans IA, la voiture roule tout droit à fond pendant unstick_seconds (idée de Nathan).
+
+        Utilisé quand la voiture reste coincée au même endroit. Appeler reset() ensuite."""
+        cfg = self.config
+        end = self.clock() + cfg.unstick_seconds
+        while self.clock() < end:
+            self.pad.send(0.0, cfg.unstick_throttle, 0.0)
+            self.sleep(FRAME_TIME)
+        self.pad.neutral()
+
     def step(self, action):
         """action : (direction, frein) en mode « toujours à fond », ou (direction, accélérateur, frein),
         déjà bornés (direction -1..1, pédales 0..1).

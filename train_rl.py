@@ -42,6 +42,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default=BC_MODEL_PATH, help="Modèle supervisé de départ")
     parser.add_argument("--resume", help="Reprendre depuis rl_runs/<session>/latest.pt")
+    parser.add_argument("--reset-best", action="store_true",
+                        help="Avec --resume : oublier le meilleur score enregistré (s'il était faux)")
     parser.add_argument("--updates", type=int, default=200, help="Nombre total de mises à jour")
     parser.add_argument("--rollout-steps", type=int, default=PPOConfig.rollout_steps, help="Images par mise à jour")
     parser.add_argument("--output", default=RL_MODEL_PATH, help="Où sauvegarder le meilleur modèle")
@@ -86,7 +88,8 @@ def main():
         policy = new_policy(ppo_config, checkpoint["n_stack"], checkpoint.get("stack_stride", 1), full_throttle).to(device)
         policy.load_state_dict(checkpoint["policy"])
         start_update, optimizer_state = checkpoint["update"], checkpoint["optimizer"]
-        best_reward = checkpoint.get("best_reward", best_reward)
+        if not args.reset_best:
+            best_reward = checkpoint.get("best_reward", best_reward)
         print(f"Reprise à la mise à jour {start_update} ({args.resume})")
     else:
         policy = build_policy(args.model, ppo_config, env_config.n_stack, device, env_config.stack_stride,

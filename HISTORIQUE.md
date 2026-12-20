@@ -495,6 +495,20 @@ La caméra capot donne une mesure nettement meilleure, conforme aux images rejou
 
 Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à l'entraînement, pour information) ; `--sans-suivi` la désactive. Le texte est dessiné avec Pillow pour avoir les accents, en environ 15 ms par image, dans un budget de 66 ms.
 
+**Session `run_20261220_104143` (mises à jour 29 à 62) :**
+- **31–34 : la meilleure passe**, avec 0 ou 1 sortie par mise à jour, une récompense jusqu'à 0,92 et un critique qui explique jusqu'à 52 % des écarts.
+- **35–55 : variable**, 1 à 6 sorties, plusieurs respawns refusés et une voiture coincée.
+- **56–62 : faussées.** La voiture était bloquée sur un pont (le modèle supervisé ne sait pas avancer sur les ponts) : vitesse nulle, une dizaine de fins « voiture arrêtée » par mise à jour. Mais le bonus « sur la route » restait donné à l'arrêt, donc la récompense montait à 0,94 : `model_rl.pth` a été écrasé par ces faux « meilleurs » modèles (mises à jour 56 et 61).
+- L'IA ne freine toujours pas d'elle-même (frein moyen 0,01–0,02).
+
+**Corrections :**
+- **Pas de points sans mouvement** : le bonus « sur la route » n'est donné que si la vitesse mesurée dépasse `stuck_speed`. La mesure de vitesse n'est pas fiable en km/h, mais elle l'est pour distinguer « arrêtée » de « roule ».
+- **Déblocage automatique (idée de Nathan)** : quand la voiture est coincée au même endroit, on coupe l'IA et on roule tout droit à fond pendant 15 s (`DrivingEnv.unstick`, `EnvConfig.unstick_seconds`), puis on reprend. La voiture peut finir dans l'herbe : la vision le détecte et l'épisode suivant commence normalement. Déclencheurs : 3 épisodes de suite de moins de 3 s, 3 fins « voiture arrêtée » de suite, ou un respawn refusé. La pause humaine ne reste qu'en dernier recours, si le respawn échoue encore après le déblocage.
+- **Une copie de l'IA à chaque mise à jour** (`rl_runs/<session>/policy_XXX.pth`), pour pouvoir revenir à n'importe quel moment, et option `--reset-best` pour oublier un meilleur score faux à la reprise.
+- 32/32 tests.
+
+**Suite :** reprise à la mise à jour 62 avec `--reset-best`, jusqu'à 100.
+
 ---
 
 ## Où en est le projet
@@ -507,7 +521,7 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.
 - **Prochaines étapes :**
-  1. lancer un court entraînement RL en mode « toujours à fond » (`train_rl.py --updates 5`, étape 15), en surveillant la voiture (surtout le long des barrières) et le frein moyen, puis ajuster le coût du frein ;
+  1. poursuivre l'entraînement en mode « toujours à fond » (étape 15 : déblocage automatique, pas de points à l'arrêt), en surveillant si l'IA apprend à freiner avant les virages ;
   2. monter l'accélérateur maximum (0,6 → 0,8 → 1) quand l'IA s'en sort ;
   3. plus tard : une détection des barrières qui gère tous leurs types (bois, métal, forêt).
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
