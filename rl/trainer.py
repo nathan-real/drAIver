@@ -23,7 +23,7 @@ from .policy import ActorCritic, save_policy
 from .ppo import PPO, RolloutBuffer
 
 LOG_FIELDS = [
-    "update", "total_steps", "reward_per_step", "mean_speed", "episodes", "mean_episode_length",
+    "update", "total_steps", "reward_per_step", "mean_speed", "mean_brake", "episodes", "mean_episode_length",
     "off_road", "barrier", "stuck", "timeout", "lag", "policy_loss", "value_loss", "kl",
     "clip_fraction", "explained_variance", "std_steer", "std_throttle", "std_brake", "actor_trained",
 ]
@@ -48,8 +48,12 @@ def collect(env, policy, buffer, obs, config, control, log):
 
     interruption : None, "pause" ou "stop". Après une pause, la collecte en cours est abandonnée."""
     device = next(policy.parameters()).device
-    stats = {"rewards": 0.0, "speed": 0.0, "episodes": 0, "length": 0, "reasons": Counter()}
+    stats = {"rewards": 0.0, "speed": 0.0, "brake": 0.0, "episodes": 0, "length": 0, "reasons": Counter()}
     episode_length = 0
+    env_config = getattr(env, "config", None)
+    loop_short = getattr(env_config, "loop_short_steps", 0)
+    loop_limit = getattr(env_config, "loop_episodes", 0)
+    short_in_a_row = 0
 
     while not buffer.is_full():
         command = control.poll()
@@ -69,13 +73,24 @@ def collect(env, policy, buffer, obs, config, control, log):
         buffer.add(obs, raw[0].cpu().numpy(), log_prob.item(), value.item(), reward, terminated or truncated)
         stats["rewards"] += reward
         stats["speed"] += info["speed"]
+        stats["brake"] += info["pedals"][1]
 
         obs = next_obs
         if terminated or truncated:
             stats["episodes"] += 1
             stats["length"] += episode_length
             stats["reasons"][info["reason"] if terminated else "timeout"] += 1
+            short_in_a_row = short_in_a_row + 1 if terminated and episode_length < loop_short else 0
             episode_length = 0
+            if loop_limit and short_in_a_row >= loop_limit:
+                # Boucle de respawn : la voiture repart toujours du même mauvais endroit
+                env.pad.neutral()
+                log(f"\n{short_in_a_row} épisodes de suite de moins de {loop_short / 15:.0f} s : la voiture semble "
+                    "coincée.\nAvancez-la plus loin avec les flèches du clavier (jeu au premier plan), "
+                    "puis appuyez sur Entrée.")
+                if control.wait_resume() == "stop":
+                    return obs, stats, "stop"
+                short_in_a_row = 0
             try:
                 obs = env.reset()
             except RespawnError as error:
@@ -90,13 +105,15 @@ def save_progress_plot(rows, path):
     if not rows:
         return
     updates = [row["update"] for row in rows]
-    figure, axes = plt.subplots(1, 3, figsize=(15, 4))
+    figure, axes = plt.subplots(1, 4, figsize=(20, 4))
     axes[0].plot(updates, [row["reward_per_step"] for row in rows])
     axes[0].set_title("Récompense moyenne par image")
     axes[1].plot(updates, [row["mean_speed"] for row in rows])
-    axes[1].set_title("Vitesse moyenne (1 = vitesse max calibrée)")
-    axes[2].plot(updates, [row["mean_episode_length"] for row in rows])
-    axes[2].set_title("Durée moyenne d'un épisode (images)")
+    axes[1].set_title("Vitesse moyenne estimée (1 = vitesse de référence)")
+    axes[2].plot(updates, [row["mean_brake"] for row in rows])
+    axes[2].set_title("Frein moyen (0 = jamais, 1 = toujours à fond)")
+    axes[3].plot(updates, [row["mean_episode_length"] for row in rows])
+    axes[3].set_title("Durée moyenne d'un épisode (images)")
     for axis in axes:
         axis.set_xlabel("Mise à jour")
         axis.grid(alpha=0.3)
@@ -159,6 +176,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 "total_steps": total_steps,
                 "reward_per_step": stats["rewards"] / buffer.size,
                 "mean_speed": stats["speed"] / buffer.size,
+                "mean_brake": stats["brake"] / buffer.size,
                 "episodes": episodes,
                 "mean_episode_length": stats["length"] / episodes if episodes else float("nan"),
                 "off_road": reasons["off_road"], "barrier": reasons["barrier"],
@@ -167,7 +185,8 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 "policy_loss": ppo_stats["policy_loss"], "value_loss": ppo_stats["value_loss"],
                 "kl": ppo_stats["kl"], "clip_fraction": ppo_stats["clip_fraction"],
                 "explained_variance": ppo_stats["explained_variance"],
-                "std_steer": std[0], "std_throttle": std[1], "std_brake": std[2],
+                # Mode « toujours à fond » : pas d'accélérateur commandé par le réseau
+                "std_steer": std[0], "std_throttle": std[1] if len(std) == 3 else float("nan"), "std_brake": std[-1],
                 "actor_trained": int(actor_enabled),
             }
             rows.append(row)
@@ -189,7 +208,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
 
             torch.save(
                 {"policy": policy.state_dict(), "update": update, "n_stack": policy.n_stack,
-                 "stack_stride": policy.stack_stride, "best_reward": best_reward,
+                 "stack_stride": policy.stack_stride, "full_throttle": policy.full_throttle, "best_reward": best_reward,
                  "optimizer": {"actor": ppo.actor_optimizer.state_dict(), "critic": ppo.critic_optimizer.state_dict()}},
                 os.path.join(run_dir, "latest.pt"),
             )
@@ -197,6 +216,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
             log(
                 f"Maj {update:3d}/{n_updates} | {time.perf_counter() - started:5.1f}s | "
                 f"récomp/image {row['reward_per_step']:6.3f} | vitesse {row['mean_speed']:.2f} | "
+                f"frein {row['mean_brake']:.2f} | "
                 f"épisodes {episodes:2d} (route {reasons['off_road']}, barrière {reasons['barrier']}, "
                 f"arrêt {reasons['stuck']}) | KL {row['kl']:.4f} | VarExp {row['explained_variance']:.2f}"
                 f"{'' if actor_enabled else ' | échauffement du critique'}{saved}"

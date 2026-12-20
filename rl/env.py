@@ -4,6 +4,9 @@ Cycle d'une image (15 par seconde) :
     action du réseau -> manette -> attente du prochain "tick" -> capture d'écran
     -> vision (route, barrière, vitesse) -> récompense -> nouvelle observation
 
+Pédales : en mode « toujours à fond » (EnvConfig.full_throttle), le réseau ne commande que la
+direction et le frein ; la voiture accélère dès qu'elle ne freine pas (action_to_controls).
+
 L'observation donnée au réseau est la pile des N dernières images (image courante + N-1
 précédentes), au format uint8 de forme (3*N, 27, 128). Chaque image subit EXACTEMENT le
 même traitement qu'à l'entraînement supervisé (redimensionnement 128 x 72 puis
@@ -60,6 +63,23 @@ def resolve_pedals(throttle, brake):
     return (0.0, brake) if brake > throttle else (throttle, 0.0)
 
 
+def action_to_controls(action, config=None):
+    """Action du réseau (déjà bornée) -> (direction, accélérateur, frein) pour la manette.
+
+    - 2 valeurs, mode « toujours à fond » : (direction, frein). Frein au-dessus du seuil : on freine et
+      on lâche l'accélérateur ; sinon accélérateur à max_throttle et pas de frein.
+    - 3 valeurs, ancien mode : (direction, accélérateur, frein), la pédale la plus enfoncée l'emporte."""
+    config = config or EnvConfig()
+    values = [float(value) for value in action]
+    if len(values) == 2:
+        steering, brake = values
+        if brake > config.brake_deadzone:
+            return steering, 0.0, brake
+        return steering, config.max_throttle, 0.0
+    steering, throttle, brake = values
+    return (steering, *resolve_pedals(throttle, brake))
+
+
 class DrivingEnv:
     def __init__(self, screen, pad, analyzer=None, reward=None, config=None, clock=time.perf_counter, sleep=time.sleep):
         self.screen, self.pad = screen, pad
@@ -89,16 +109,21 @@ class DrivingEnv:
                 self._next_tick = self.clock()
 
     def _capture(self):
+        """Image, heure et vitesse. Dans le vrai jeu, la vitesse vient du compteur en tâche de fond
+        (ScreenGrabber.speed_reading) ; dans le simulateur, elle est mesurée par l'analyse (None)."""
         frame = self.screen.grab()
-        return frame, self.clock()
+        speed = self.screen.speed_reading() if hasattr(self.screen, "speed_reading") else None
+        return frame, self.clock(), speed
+
+    def _analyze(self, frame, now, speed):
+        return self.analyzer.analyze(self._vision_frame(frame), now, speed)
 
     def _is_on_road(self):
         # Vérifie par la vision que la voiture est bien revenue sur la route
         good = 0
         for _ in range(4):
             self._wait_tick()
-            frame, now = self._capture()
-            result = self.analyzer.analyze(self._vision_frame(frame), now)
+            result = self._analyze(*self._capture())
             good += result.road_score >= self.config.respawn_min_road
         return good >= 3
 
@@ -128,8 +153,8 @@ class DrivingEnv:
         # Premières images, voiture à l'arrêt : remplissent l'historique et la mesure de vitesse
         for index in range(cfg.n_stack):
             self._wait_tick()
-            frame, now = self._capture()
-            self.analyzer.analyze(self._vision_frame(frame), now)
+            frame, now, speed = self._capture()
+            self._analyze(frame, now, speed)
             model_frame = to_model_frame(frame)
             if index == 0:
                 self.stack.reset(model_frame)
@@ -138,17 +163,19 @@ class DrivingEnv:
         return self.stack.get()
 
     def step(self, action):
-        """action : (direction, accélérateur, frein), déjà bornés (-1..1, 0..1, 0..1).
+        """action : (direction, frein) en mode « toujours à fond », ou (direction, accélérateur, frein),
+        déjà bornés (direction -1..1, pédales 0..1).
 
         Retourne (observation, récompense, terminated, truncated, info)."""
-        steering, throttle, brake = (float(value) for value in action)
-        throttle, brake = resolve_pedals(throttle, brake)
+        full_throttle = len(action) == 2
+        steering, throttle, brake = action_to_controls(action, self.config)
         self.pad.send(steering, throttle, brake)
 
         self._wait_tick()
-        frame, now = self._capture()
-        vision = self.analyzer.analyze(self._vision_frame(frame), now)
-        outcome = self.reward.step(vision)
+        frame, now, speed = self._capture()
+        vision = self._analyze(frame, now, speed)
+        # Mode « toujours à fond » : la récompense dépend du frein appliqué, pas de la vitesse mesurée
+        outcome = self.reward.step(vision, brake if full_throttle else None)
         self.stack.push(to_model_frame(frame))
         self.steps += 1
 
@@ -166,3 +193,5 @@ class DrivingEnv:
 
     def close(self):
         self.pad.neutral()
+        if hasattr(self.screen, "close"):
+            self.screen.close()  # Arrête le compteur de vitesse en tâche de fond

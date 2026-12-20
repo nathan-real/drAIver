@@ -2,10 +2,14 @@
 
 Rien n'est lu dans le jeu : tout vient de l'image (voir vision.py).
 
-À chaque image :
+À chaque image, mode « toujours à fond » (on passe le frein appliqué à step) :
+  + bonus x position sur la route     (bien sur la route : récompense ; rien au bord)
+  - coût du frein                     (freiner le moins possible = aller le plus vite possible)
+Mode « vitesse » (ancien, sans frein passé à step) :
   + vitesse x position sur la route   (conduite rapide sur la route : récompense)
   - malus de lenteur                  (en dessous de `slow_speed`)
-  - punition par image hors route     (route absente à côté des roues)
+Dans les deux modes :
+  - punition par image hors route     (route absente dans une zone de passage)
   - punition par image contre une barrière
 À la fin d'un épisode, une punition ponctuelle s'ajoute selon la cause.
 """
@@ -29,6 +33,8 @@ class RewardTracker:
 
     Les événements (hors route, barrière, arrêt) doivent durer plusieurs images d'affilée
     avant de terminer l'épisode : cela évite qu'une erreur de détection isolée coûte cher.
+    Hors route : ~1,5 s avec une roue dans l'herbe, ~0,7 s avec les deux côtés, et jamais pendant
+    les 2 premières secondes après un respawn.
     """
 
     def __init__(self, config=None):
@@ -38,22 +44,33 @@ class RewardTracker:
     def reset(self):
         self.frame = 0
         self.off_road_run = 0
+        self.both_off_run = 0
         self.barrier_run = 0
         self.stopped_run = 0
 
-    def step(self, vision: VisionResult) -> RewardResult:
+    def step(self, vision: VisionResult, brake=None) -> RewardResult:
+        """brake : frein appliqué (0 à 1) en mode « toujours à fond » ; None en mode « vitesse »."""
         c = self.config
         self.frame += 1
         in_grace = self.frame <= c.grace_frames
 
         self.off_road_run = self.off_road_run + 1 if vision.off_road else 0
+        both_off = vision.off_road and max(vision.road_left, vision.road_right) < c.offroad_both_ratio
+        self.both_off_run = self.both_off_run + 1 if both_off else 0
         self.barrier_run = self.barrier_run + 1 if vision.barrier_contact else 0
         self.stopped_run = self.stopped_run + 1 if (not in_grace and vision.speed < c.stuck_speed) else 0
 
-        parts = {"speed": 0.0, "slow": 0.0, "off_road": 0.0, "barrier": 0.0, "terminal": 0.0}
+        if brake is not None:
+            parts = {"road": 0.0, "brake": -c.brake_weight * float(brake), "off_road": 0.0, "barrier": 0.0,
+                     "terminal": 0.0}
+        else:
+            parts = {"speed": 0.0, "slow": 0.0, "off_road": 0.0, "barrier": 0.0, "terminal": 0.0}
 
         if vision.off_road:
             parts["off_road"] = -c.offroad_step
+        elif brake is not None:
+            # Bonus seulement si la voiture est bien placée : rien au bord de la route
+            parts["road"] = c.road_weight * vision.road_factor
         else:
             # Vitesse récompensée seulement si la voiture est bien sur la route
             parts["speed"] = c.speed_weight * min(vision.speed, c.speed_cap) * vision.road_factor
@@ -64,7 +81,9 @@ class RewardTracker:
             parts["barrier"] = -c.barrier_step
 
         reason = ""
-        if self.off_road_run >= c.offroad_max_frames:
+        # Juste après un respawn, pas de fin d'épisode pour sortie de route (voiture posée sur la voie de gauche)
+        may_end_off_road = self.frame > c.respawn_grace_frames
+        if may_end_off_road and (self.off_road_run >= c.offroad_max_frames or self.both_off_run >= c.offroad_both_max_frames):
             reason, parts["terminal"] = "off_road", -c.offroad_end
         elif self.barrier_run >= c.barrier_max_frames:
             reason, parts["terminal"] = "barrier", -c.barrier_end

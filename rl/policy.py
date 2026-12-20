@@ -3,7 +3,8 @@
 L'ACTEUR (la politique) reprend l'architecture de SteeringNet (model.py), avec trois
 différences :
   1. la première convolution reçoit N images empilées (3*N canaux) au lieu d'une (3) ;
-  2. trois sorties au lieu d'une : direction (tanh), accélérateur et frein (sigmoïde) ;
+  2. plusieurs sorties au lieu d'une : direction (tanh) puis pédales (sigmoïde). Mode « toujours à
+     fond » : direction et frein (2 sorties) ; ancien mode : direction, accélérateur, frein (3) ;
   3. pas de Dropout (il rendrait la politique aléatoire entre la collecte et l'apprentissage).
 
 Le CRITIQUE estime la valeur d'une situation (la récompense future attendue). Il a son propre
@@ -15,7 +16,8 @@ TRANSFERT DU MODÈLE SUPERVISÉ (`load_supervised`) :
     mis à ZÉRO pour les images passées. Au départ l'acteur ignore donc l'historique et
     donne exactement la même direction que model.pth. L'historique ne servira que si le RL
     y trouve un intérêt ;
-  - accélérateur initialisé à `init_throttle` et frein à `init_brake`, indépendamment de l'image.
+  - pédales initialisées à `init_throttle` / `init_brake`, indépendamment de l'image
+    (en mode « toujours à fond », seul le frein, presque nul : la voiture accélère en permanence).
 """
 
 import math
@@ -57,12 +59,15 @@ def logit(p):
 
 
 class ActorCritic(nn.Module):
-    ACTION_DIM = 3  # direction, accélérateur, frein
-
-    def __init__(self, n_stack=4, init_std=(0.10, 0.15, 0.10), min_std=0.02, stack_stride=1):
+    def __init__(self, n_stack=4, init_std=(0.10, 0.15, 0.10), min_std=0.02, stack_stride=1, full_throttle=False):
         super().__init__()
         self.n_stack = n_stack
         self.stack_stride = stack_stride  # Écart entre images empilées : doit être le même au jeu qu'à l'entraînement
+        self.full_throttle = full_throttle
+        # Actions : (direction, frein) en mode « toujours à fond », sinon (direction, accélérateur, frein)
+        self.ACTION_DIM = 2 if full_throttle else 3
+        if len(init_std) != self.ACTION_DIM:
+            raise ValueError(f"init_std doit avoir {self.ACTION_DIM} valeurs, reçu {init_std}")
         self.min_log_std = math.log(min_std)
 
         self.actor_features = conv_stack(3 * n_stack)
@@ -95,8 +100,11 @@ class ActorCritic(nn.Module):
         head["5.bias"] = torch.zeros_like(head["5.bias"])
         head["5.weight"][0] = state["regressor.6.weight"][0]  # Ligne 0 = direction
         head["5.bias"][0] = state["regressor.6.bias"][0]
-        head["5.bias"][1] = logit(init_throttle)
-        head["5.bias"][2] = logit(init_brake)
+        if self.full_throttle:
+            head["5.bias"][1] = logit(init_brake)
+        else:
+            head["5.bias"][1] = logit(init_throttle)
+            head["5.bias"][2] = logit(init_brake)
         self.actor_head.load_state_dict(head)
 
     # ----- Calcul -----
@@ -132,7 +140,8 @@ class ActorCritic(nn.Module):
     @staticmethod
     def to_env_action(raw):
         """Borne l'action pour le jeu : direction dans [-1, 1], pédales dans [0, 1]."""
-        low = torch.tensor([-1.0, 0.0, 0.0], device=raw.device)
+        low = torch.zeros(raw.shape[-1], device=raw.device)
+        low[0] = -1.0
         return torch.minimum(torch.maximum(raw, low), torch.ones_like(raw))
 
     def actor_parameters(self):
@@ -142,25 +151,33 @@ class ActorCritic(nn.Module):
         return list(self.critic_features.parameters()) + list(self.critic_head.parameters())
 
 
-def build_policy(supervised_path=None, config=None, n_stack=4, device="cpu", stack_stride=1):
+def new_policy(config=None, n_stack=4, stack_stride=1, full_throttle=False):
+    """Acteur-critique vide, avec le bon nombre d'actions et le bruit d'exploration du mode choisi."""
+    config = config or PPOConfig()
+    init_std = config.full_throttle_std if full_throttle else config.init_std
+    return ActorCritic(n_stack, init_std, config.min_std, stack_stride, full_throttle)
+
+
+def build_policy(supervised_path=None, config=None, n_stack=4, device="cpu", stack_stride=1, full_throttle=False):
     """Crée l'acteur-critique, et y charge le modèle supervisé si un chemin est donné."""
     config = config or PPOConfig()
-    policy = ActorCritic(n_stack, config.init_std, config.min_std, stack_stride)
+    policy = new_policy(config, n_stack, stack_stride, full_throttle)
     if supervised_path:
         state = torch.load(supervised_path, map_location="cpu")
-        policy.load_supervised(state, config.init_throttle, config.init_brake)
+        brake = config.full_throttle_init_brake if full_throttle else config.init_brake
+        policy.load_supervised(state, config.init_throttle, brake)
     return policy.to(device)
 
 
 def save_policy(policy, path):
-    # Contrairement à model.pth, on sauvegarde aussi n_stack (forme de la 1re couche) et l'écart
-    # entre images empilées : sans eux, le modèle ne peut pas être rejoué correctement
-    torch.save({"n_stack": policy.n_stack, "stack_stride": policy.stack_stride, "state_dict": policy.state_dict()}, path)
+    # Contrairement à model.pth, on sauvegarde aussi n_stack (forme de la 1re couche), l'écart entre
+    # images empilées et le mode de pédales : sans eux, le modèle ne peut pas être rejoué correctement
+    torch.save({"n_stack": policy.n_stack, "stack_stride": policy.stack_stride,
+                "full_throttle": policy.full_throttle, "state_dict": policy.state_dict()}, path)
 
 
 def load_policy(path, config=None, device="cpu"):
     data = torch.load(path, map_location=device)
-    config = config or PPOConfig()
-    policy = ActorCritic(data["n_stack"], config.init_std, config.min_std, data.get("stack_stride", 1))
+    policy = new_policy(config, data["n_stack"], data.get("stack_stride", 1), data.get("full_throttle", False))
     policy.load_state_dict(data["state_dict"])
     return policy.to(device).eval()

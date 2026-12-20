@@ -12,6 +12,7 @@ import glob
 import os
 import sys
 import tempfile
+import time
 
 import cv2
 import numpy as np
@@ -23,13 +24,13 @@ os.chdir(ROOT)
 
 from rl.calibration import Calibration, fit_road_color  # noqa: E402
 from rl.config import EnvConfig, PPOConfig, RewardConfig, VisionConfig  # noqa: E402
-from rl.env import DrivingEnv, FrameStack, RespawnError, resolve_pedals, to_model_frame  # noqa: E402
+from rl.env import DrivingEnv, FrameStack, RespawnError, action_to_controls, resolve_pedals, to_model_frame  # noqa: E402
 from rl.policy import ActorCritic, build_policy, load_policy, save_policy  # noqa: E402
 from rl.ppo import PPO, RolloutBuffer  # noqa: E402
 from rl.reward import RewardTracker  # noqa: E402
 from rl.sim import SimGame, expert_action  # noqa: E402
 from rl.trainer import train  # noqa: E402
-from rl.vision import RoadAnalyzer, VisionResult  # noqa: E402
+from rl.vision import RoadAnalyzer, SpeedReading, VisionResult  # noqa: E402
 
 
 class Skip(Exception):
@@ -37,7 +38,8 @@ class Skip(Exception):
 
 
 def reference_screenshot():
-    files = sorted(glob.glob(os.path.join(ROOT, "settings", "*142714.png")))
+    # Capture du jeu en caméra capot, dans la fenêtre fixe 1280 × 720 (19/12/2026)
+    files = sorted(glob.glob(os.path.join(ROOT, "settings", "capture_capot_*.png")))
     if not files:
         raise Skip("capture de référence absente")
     image = cv2.imread(files[0], cv2.IMREAD_UNCHANGED)
@@ -88,6 +90,13 @@ def test_actor_starts_identical_to_supervised_model():
     assert abs(mean[0].item() - expected) < 1e-6, (mean[0].item(), expected)
     assert abs(mean[1].item() - 0.4) < 1e-5 and abs(mean[2].item() - 0.02) < 1e-5
 
+    # Mode « toujours à fond » : même direction, une seule pédale (le frein), presque nulle
+    full = build_policy("model.pth", n_stack=4, full_throttle=True).eval()
+    with torch.no_grad():
+        mean = full.mean_action(torch.from_numpy(stack.get())[None])[0]
+    assert full.ACTION_DIM == 2 and mean.shape == (2,)
+    assert abs(mean[0].item() - expected) < 1e-6 and abs(mean[1].item() - PPOConfig().full_throttle_init_brake) < 1e-5
+
 
 def test_uint8_round_trip_is_exact():
     from processing import process_frame
@@ -106,6 +115,14 @@ def test_policy_save_and_load():
         loaded = load_policy(path)
     x = torch.randint(0, 256, (2, 9, 27, 128), dtype=torch.uint8)
     assert torch.allclose(policy.eval().mean_action(x), loaded.mean_action(x))
+
+    full = ActorCritic(n_stack=3, init_std=(0.1, 0.05), full_throttle=True)
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "p.pth")
+        save_policy(full, path)
+        loaded = load_policy(path)
+    assert loaded.full_throttle and loaded.ACTION_DIM == 2
+    assert torch.allclose(full.eval().mean_action(x), loaded.mean_action(x))
 
 
 # ---------------------------------------------------------------- piles d'images
@@ -127,6 +144,16 @@ def test_resolve_pedals():
     assert resolve_pedals(0.1, 0.5) == (0.0, 0.5)
 
 
+def test_full_throttle_pedals():
+    config = dataclasses.replace(EnvConfig(), max_throttle=0.6, brake_deadzone=0.1)
+    assert action_to_controls((0.3, 0.0), config) == (0.3, 0.6, 0.0)  # Pas de frein : à fond
+    assert action_to_controls((0.3, 0.05), config) == (0.3, 0.6, 0.0)  # Bruit sous le seuil : ignoré
+    assert action_to_controls((-0.2, 0.7), config) == (-0.2, 0.0, 0.7)  # Frein : accélérateur relâché
+    assert action_to_controls((0.1, 0.6, 0.2), config) == (0.1, 0.6, 0.0)  # Ancien mode inchangé
+    low = ActorCritic.to_env_action(torch.tensor([[-1.5, -0.3]]))
+    assert low.tolist() == [[-1.0, 0.0]]
+
+
 # ---------------------------------------------------------------- vision
 
 def test_vision_on_reference_screenshot():
@@ -135,7 +162,7 @@ def test_vision_on_reference_screenshot():
     assert not result.barrier_contact
 
 
-def test_vision_detects_leaving_the_road_and_fences_in_sim():
+def test_vision_detects_leaving_the_road_in_sim():
     analyzer = RoadAnalyzer()
     scores = {}
     for offset in (0.0, 1.0, 2.0, 3.0, 4.0, 5.0):
@@ -144,8 +171,9 @@ def test_vision_detects_leaving_the_road_and_fences_in_sim():
         scores[offset] = analyzer.analyze(game.grab(), 0.0)
     assert not scores[0.0].off_road and not scores[1.0].off_road
     assert scores[3.0].off_road and scores[5.0].off_road
-    assert not scores[0.0].barrier_contact
-    assert scores[5.0].barrier_contact  # clôture à 1,5 m de la voiture
+    # Détection des barrières désactivée (VisionConfig.barrier_enabled) : jamais de contact,
+    # même à 1,5 m de la clôture
+    assert not any(result.barrier_contact for result in scores.values())
 
 
 def test_speed_estimate_increases_with_real_speed():
@@ -165,6 +193,44 @@ def test_speed_estimate_increases_with_real_speed():
     assert all(b > a for a, b in zip(estimates, estimates[1:])), estimates
     assert np.corrcoef(speeds, estimates)[0, 1] > 0.99
     assert estimates[0] < 0.2  # À l'arrêt : bruit négligeable
+
+
+def test_analyzer_uses_speed_from_background_meter():
+    # Dans le vrai jeu, la vitesse vient du compteur en tâche de fond, pas de l'image analysée
+    analyzer = RoadAnalyzer(Calibration(speed_floor=1.0, speed_ref=11.0))
+    frame = SimGame().grab()
+    result = analyzer.analyze(frame, 0.0, SpeedReading(units=6.0, flow_pixels=500))
+    assert abs(result.speed - 0.5) < 1e-6 and result.speed_units == 6.0 and result.flow_pixels == 500
+
+
+def test_speed_meter_measures_in_background():
+    from rl.windows_io import SpeedMeter
+
+    class MovingSim:
+        """Source de capture : le simulateur avance au rythme du temps réel, à vitesse fixe."""
+
+        def __init__(self, speed):
+            self.game, self.speed, self.last = SimGame(), speed, None
+
+        def grab(self):
+            now = time.perf_counter()
+            if self.last is not None:
+                self.game.v, self.game.x, self.game.psi = self.speed, 0.0, 0.0
+                self.game.advance(now - self.last)
+            self.last = now
+            time.sleep(0.005)  # ~150 captures/s au plus
+            return self.game.grab()
+
+    readings = {}
+    for speed in (0.0, 10.0):
+        meter = SpeedMeter(source_factory=lambda s=speed: MovingSim(s))
+        time.sleep(0.8)
+        readings[speed] = meter.reading()
+        captures_per_s, measures_per_s = meter.rates()
+        frame = meter.grab()
+        meter.close()
+        assert frame.shape == (180, 320, 3) and captures_per_s > 20 and measures_per_s > 20
+    assert readings[0.0].units < 0.3 < readings[10.0].units, readings
 
 
 # ---------------------------------------------------------------- récompenses
@@ -189,17 +255,50 @@ def test_reward_rewards_speed_only_on_the_road():
     assert edge == 0.0 and good > 0.9
 
 
+def test_full_throttle_reward_pays_for_road_and_charges_for_brake():
+    config = RewardConfig()
+    tracker = RewardTracker(config)
+    for _ in range(config.grace_frames):
+        tracker.step(fake_vision(), brake=0.0)
+    cruise = tracker.step(fake_vision(speed=0.2), brake=0.0)
+    braking = tracker.step(fake_vision(speed=0.2), brake=0.5)
+    edge = tracker.step(fake_vision(road_factor=0.0, road_score=0.6), brake=0.0)
+    off = tracker.step(fake_vision(off_road=True, road_factor=0.0, road_score=0.0), brake=0.0)
+    # La vitesse mesurée ne compte pas : ni récompense de vitesse, ni malus de lenteur
+    assert cruise.value == config.road_weight and "speed" not in cruise.parts and "slow" not in cruise.parts
+    assert abs(braking.value - (config.road_weight - 0.5 * config.brake_weight)) < 1e-9
+    assert edge.value == 0.0 and off.value < 0 < braking.value + config.brake_weight
+
+
 def test_reward_episode_endings():
     config = RewardConfig()
     tracker = RewardTracker(config)
+    one_wheel = dict(off_road=True, road_left=1.0, road_right=0.2, road_score=0.2, road_factor=0.0)
+    both = dict(off_road=True, road_left=0.1, road_right=0.0, road_score=0.0, road_factor=0.0)
+
+    # Juste après un respawn : pas de fin d'épisode pour sortie de route, mais la punition reste
+    results = [tracker.step(fake_vision(**both)) for _ in range(config.respawn_grace_frames)]
+    assert not any(r.terminated for r in results) and all(r.value < 0 for r in results)
+
+    def after_grace():
+        tracker.reset()
+        for _ in range(config.respawn_grace_frames):
+            tracker.step(fake_vision())
+
+    after_grace()  # Une roue dans l'herbe : fin seulement après offroad_max_frames images
     for _ in range(config.offroad_max_frames - 1):
-        result = tracker.step(fake_vision(off_road=True, road_factor=0.0, road_score=0.0))
-        assert not result.terminated
-    result = tracker.step(fake_vision(off_road=True, road_factor=0.0, road_score=0.0))
+        assert not tracker.step(fake_vision(**one_wheel)).terminated
+    result = tracker.step(fake_vision(**one_wheel))
     assert result.terminated and result.reason == "off_road" and result.parts["terminal"] == -config.offroad_end
 
-    tracker.reset()  # Un événement isolé ne termine pas l'épisode
-    tracker.step(fake_vision(off_road=True, road_factor=0.0, road_score=0.0))
+    after_grace()  # Les deux côtés dans l'herbe : fin plus rapide
+    for _ in range(config.offroad_both_max_frames - 1):
+        assert not tracker.step(fake_vision(**both)).terminated
+    assert tracker.step(fake_vision(**both)).reason == "off_road"
+    assert config.offroad_both_max_frames < config.offroad_max_frames
+
+    after_grace()  # Un événement isolé ne termine pas l'épisode
+    tracker.step(fake_vision(**both))
     assert not tracker.step(fake_vision()).terminated
 
     tracker.reset()
@@ -386,12 +485,86 @@ def test_training_loop_runs_and_saves_in_simulator():
     assert not torch.equal(steering_head_before, policy.actor_head[5].weight)  # L'acteur a bien appris à la maj 2
 
 
+def test_collect_pauses_when_respawn_loops():
+    from rl.trainer import collect
+
+    class Pad:
+        def neutral(self):
+            pass
+
+    class LoopingEnv:
+        """Chaque épisode finit hors route au bout de 2 images (voiture coincée)."""
+        config, pad, steps = EnvConfig(), Pad(), 0
+
+        def reset(self):
+            self.steps = 0
+            return np.zeros((6, 27, 128), np.uint8)
+
+        def step(self, action):
+            self.steps += 1
+            info = {"speed": 0.5, "pedals": (0.6, 0.0), "reason": "off_road"}
+            return np.zeros((6, 27, 128), np.uint8), -1.0, self.steps >= 2, False, info
+
+    class Control:
+        waits = 0
+
+        def poll(self):
+            return None
+
+        def wait_resume(self):
+            self.waits += 1
+            return "resume"
+
+    env, control = LoopingEnv(), Control()
+    policy = ActorCritic(n_stack=2, init_std=(0.1, 0.08), full_throttle=True)
+    buffer = RolloutBuffer(12, (6, 27, 128), 2)  # 6 épisodes de 2 images
+    collect(env, policy, buffer, env.reset(), PPOConfig(), control, log=lambda *args: None)
+    assert control.waits == 6 // EnvConfig().loop_episodes
+
+
+def test_training_loop_runs_in_full_throttle_mode():
+    torch.manual_seed(0)
+    env_config = dataclasses.replace(EnvConfig(), full_throttle=True, max_throttle=0.6)
+    game, env = make_env(seed=3, env_config=env_config)
+    config = dataclasses.replace(PPOConfig(), rollout_steps=96, minibatch_size=48, epochs=1, critic_warmup_updates=1)
+    policy = build_policy("model.pth" if os.path.exists("model.pth") else None, config, n_stack=4, full_throttle=True)
+    with tempfile.TemporaryDirectory() as folder:
+        rows = train(env, policy, config, run_dir=folder, best_model_path=os.path.join(folder, "best.pth"),
+                     n_updates=2, log=lambda *args: None)
+        assert load_policy(os.path.join(folder, "best.pth")).full_throttle
+        assert torch.load(os.path.join(folder, "latest.pt"))["full_throttle"]
+    assert len(rows) == 2 and all(0.0 <= r["mean_brake"] <= 1.0 for r in rows)
+    assert np.isnan(rows[0]["std_throttle"]) and rows[0]["std_brake"] > 0
+
+
 # ---------------------------------------------------------------- calibration
 
 def test_road_color_calibration_on_reference_screenshot():
     frame = cv2.resize(reference_screenshot(), (320, 180), interpolation=cv2.INTER_AREA)
     fitted = fit_road_color([frame], VisionConfig())
     assert abs(fitted["road_a"] - 129) < 3 and abs(fitted["road_b"] - 136) < 3, fitted
+
+
+def test_speed_scale_from_speedometer_readings():
+    from rl.calibration import fit_speed
+
+    rest = np.array([0.1, 0.12, 0.08])
+    phases = [(50.0, np.full(20, 0.1 + 50 * 0.04)), (100.0, np.full(20, 0.1 + 100 * 0.04))]
+    fields, slopes = fit_speed(rest, phases, ref_kmh=130.0)
+    assert abs(fields["units_per_kmh"] - 0.04) < 1e-9 and abs(fields["speed_floor"] - 0.1) < 1e-9
+    assert abs(fields["speed_ref"] - (0.1 + 130 * 0.04)) < 1e-9
+    assert np.allclose(slopes, [0.04, 0.04])
+
+
+def test_old_calibration_file_needs_recalibration():
+    import json
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "ancien.json")
+        with open(path, "w") as file:  # Format d'avant le 20/12/2026 : échelle « à fond », fausse
+            json.dump({"road_a": 128.4, "speed_ref": 2.79, "calibrated": True}, file)
+        loaded = Calibration.load(path)
+    assert loaded.road_a == 128.4 and not loaded.calibrated
 
 
 def test_calibration_file_round_trip():

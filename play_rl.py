@@ -3,20 +3,22 @@
   uv run python play_rl.py                       # utilise model_rl.pth
   uv run python play_rl.py --model autre.pth
 
-Contrairement à main.py, le modèle commande aussi l'accélérateur et le frein, et utilise
-les images précédentes pour percevoir la vitesse. Il est toujours en mode déterministe
-(pas de bruit d'exploration).
+Contrairement à main.py, le modèle commande aussi les pédales et utilise les images
+précédentes pour percevoir la vitesse. En mode « toujours à fond », il commande le frein et
+la voiture accélère à --max-throttle dès qu'il ne freine pas (mettez la même valeur qu'à la
+fin de l'entraînement). Il est toujours en mode déterministe (pas de bruit d'exploration).
 
 Flèches : conduite manuelle (comme main.py). Entrée : IA activée / désactivée. Ctrl+C : quitter.
 """
 
 import argparse
+import dataclasses
 import time
 
 import torch
 
-from rl.config import FRAME_TIME, RL_MODEL_PATH
-from rl.env import FrameStack, resolve_pedals, to_model_frame
+from rl.config import FRAME_TIME, RL_MODEL_PATH, EnvConfig
+from rl.env import FrameStack, action_to_controls, to_model_frame
 from rl.policy import ActorCritic, load_policy
 from rl.windows_io import KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, ScreenGrabber, VirtualGamepad, is_pressed
 
@@ -30,7 +32,10 @@ def manual_commands():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default=RL_MODEL_PATH)
+    parser.add_argument("--max-throttle", type=float, default=EnvConfig.max_throttle,
+                        help="Mode « toujours à fond » : accélérateur quand l'IA ne freine pas")
     args = parser.parse_args()
+    env_config = dataclasses.replace(EnvConfig(), max_throttle=args.max_throttle)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     policy = load_policy(args.model, device=device)
@@ -62,9 +67,7 @@ def main():
             if ai_enabled:
                 observation = torch.from_numpy(stack.get()).unsqueeze(0).to(device)
                 raw, _, _ = policy.act(observation, deterministic=True)
-                steering, throttle, brake = ActorCritic.to_env_action(raw)[0].tolist()
-                throttle, brake = resolve_pedals(throttle, brake)
-                pad.send(steering, throttle, brake)
+                pad.send(*action_to_controls(ActorCritic.to_env_action(raw)[0].tolist(), env_config))
             else:
                 pad.send(*manual_commands())
 

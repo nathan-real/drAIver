@@ -7,8 +7,10 @@ dans votre jeu, et pour régler les zones de rl/config.py si besoin.
   uv run python debug_vision.py --image capture.png        # sur une capture d'écran (écrit debug_vision.png)
   uv run python debug_vision.py --sim                      # sur le simulateur (démonstration)
 
-Légende : vert = route détectée, rouge = barrière détectée.
-Cadres : blanc = voiture, vert/rouge = zones à côté des roues (rouge = hors route),
+Lancer d'abord : uv run python lancer_jeu.py (fenêtre fixe 1280 × 720, caméra capot).
+
+Légende : vert = route détectée, rouge = barrière détectée (détection désactivée pour l'instant).
+Cadres : blanc = capot, vert/rouge = zones de passage, là où la voiture va passer (rouge = hors route),
 orange = zones de contact avec une barrière, bleu = zone où la vitesse est mesurée.
 """
 
@@ -25,7 +27,7 @@ from rl.vision import RoadAnalyzer, zone_bounds
 SCALE = 3  # Agrandissement de l'affichage
 
 
-def draw_overlay(frame, result, config):
+def draw_overlay(frame, result, config, calibration=None):
     height, width = frame.shape[:2]
     shown = frame.copy()
     if result.road_mask is not None:
@@ -38,18 +40,21 @@ def draw_overlay(frame, result, config):
         x0, y0, x1, y1 = zone_bounds(box, width, height)
         cv2.rectangle(shown, (x0 * SCALE, y0 * SCALE), (x1 * SCALE, y1 * SCALE), color, 1)
 
-    rectangle(config.car_box, (255, 255, 255))
+    rectangle(config.hood_box, (255, 255, 255))
     rectangle(config.flow_roi, (255, 120, 0))
     off_color = (0, 0, 255) if result.off_road else (0, 200, 0)
-    rectangle(config.wheel_left, off_color)
-    rectangle(config.wheel_right, off_color)
+    rectangle(config.path_left, off_color)
+    rectangle(config.path_right, off_color)
     rectangle(config.barrier_left, (0, 140, 255))
     rectangle(config.barrier_right, (0, 140, 255))
 
     lines = [
         f"route G {result.road_left:.2f}  D {result.road_right:.2f}  -> {'HORS ROUTE' if result.off_road else 'sur la route'}",
-        f"barriere {result.barrier_ratio:.3f}  -> {'CONTACT' if result.barrier_contact else 'rien'}",
-        f"vitesse {result.speed:.2f}  (flux {result.speed_units:.2f}, {result.flow_pixels} px)",
+        f"barriere {result.barrier_ratio:.3f}  -> "
+        + (("CONTACT" if result.barrier_contact else "rien") if config.barrier_enabled else "(detection desactivee)"),
+        f"vitesse {result.speed:.2f}"
+        + (f" = {result.speed * calibration.speed_ref_kmh:.0f} km/h" if calibration and calibration.calibrated else "")
+        + f"  (flux {result.speed_units:.2f}, {result.flow_pixels} px)",
     ]
     for index, text in enumerate(lines):
         y = 20 + index * 22
@@ -101,21 +106,30 @@ def main():
     else:
         from rl.windows_io import ScreenGrabber
 
-        grabber = ScreenGrabber()
+        grabber = ScreenGrabber(config)  # Compteur de vitesse en tâche de fond (~80 mesures/s)
         grab, now = grabber.grab, time.perf_counter
         step = lambda: None  # noqa: E731
 
     print("Fenêtre ouverte. q ou Échap pour quitter.")
+    rate_text, last_rate = "", time.perf_counter()
     while True:
         started = time.perf_counter()
         step()
         frame = cv2.resize(grab(), config.frame_size, interpolation=cv2.INTER_AREA)
-        result = analyzer.analyze(frame, now())
-        cv2.imshow("drAIver - vision", draw_overlay(frame, result, config))
+        speed = None if args.sim else grabber.speed_reading()
+        result = analyzer.analyze(frame, now(), speed)
+        shown = draw_overlay(frame, result, config, calibration)
+        if not args.sim:
+            if started - last_rate > 1.0:  # Cadence du compteur, mise à jour chaque seconde
+                rate_text, last_rate = "compteur : {:.0f} captures/s, {:.0f} mesures/s".format(*grabber.meter.rates()), started
+            cv2.putText(shown, rate_text, (6, shown.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        cv2.imshow("drAIver - vision", shown)
         if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
             break
         time.sleep(max(0.0, FRAME_TIME - (time.perf_counter() - started)))
     cv2.destroyAllWindows()
+    if not args.sim:
+        grabber.close()
 
 
 if __name__ == "__main__":

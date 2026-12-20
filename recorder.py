@@ -1,20 +1,20 @@
-import mss
 import pygame
 import time
 import cv2
 import csv
-import numpy as np
 import os
 import winsound
 from datetime import datetime
+
+from fenetre_jeu import CaptureJeu
 
 pygame.init()
 pygame.joystick.init()
 joystick = pygame.joystick.Joystick(0)
 joystick.init()
 
-sct = mss.mss()
-monitor = sct.monitors[1]
+# Capture de la fenêtre du jeu en 1280 × 720 (lancer d'abord lancer_jeu.py)
+capture = CaptureJeu()
 
 TARGET_FPS = 15
 FRAME_TIME = 1.0 / TARGET_FPS
@@ -72,15 +72,7 @@ try:
             throttle = round((joystick.get_axis(5) + 1.0) / 2.0, 3)
             brake = round((joystick.get_axis(4) + 1.0) / 2.0, 3)
 
-            screenshot = sct.grab(monitor)
-            img_bgra = np.array(screenshot)
-
-            original_height, original_width = img_bgra.shape[:2]
-            target_height = int(original_width * 9 / 16)
-            crop_amount = original_height - target_height
-            img_cropped_bgra = img_bgra[crop_amount:original_height, :]
-
-            img_bgr = cv2.cvtColor(img_cropped_bgra, cv2.COLOR_BGRA2BGR)
+            img_bgr = capture.grab()  # Fenêtre du jeu, déjà en 16:9 et en BGR
 
             img_final = cv2.resize(img_bgr, TARGET_SIZE, interpolation=cv2.INTER_LINEAR)
 

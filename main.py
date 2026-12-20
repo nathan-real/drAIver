@@ -1,11 +1,10 @@
 import ctypes
-import mss
 import cv2
-import numpy as np
 import time
 import torch
 import vgamepad as vg
 
+from fenetre_jeu import CaptureJeu
 from model import SteeringNet
 from processing import process_frame
 
@@ -20,8 +19,8 @@ model.eval()
 
 gamepad = vg.VX360Gamepad()
 
-sct = mss.mss()
-monitor = sct.monitors[1]  # Même capture que recorder.py (écran entier)
+# Même capture que recorder.py : la fenêtre du jeu en 1280 × 720 (lancer d'abord lancer_jeu.py)
+capture = CaptureJeu()
 
 TARGET_FPS = 15
 FRAME_TIME = 1.0 / TARGET_FPS
@@ -63,18 +62,8 @@ def manual_commands():
 
 
 def ai_commands():
-    # Capture de l'écran
-    screenshot = sct.grab(monitor)
-    img_bgra = np.array(screenshot)
-
-    # Processing de l'image capturée
-    original_height, original_width = img_bgra.shape[:2]
-    target_height = int(original_width * 9 / 16)
-    crop_amount = original_height - target_height
-    img_cropped_bgra = img_bgra[crop_amount:original_height, :]
-
-    # Suppression du canal alpha
-    img_bgr = cv2.cvtColor(img_cropped_bgra, cv2.COLOR_BGRA2BGR)
+    # Capture de la fenêtre du jeu (déjà en 16:9 et en BGR)
+    img_bgr = capture.grab()
 
     # Redimensionnement de l'image
     img_final = cv2.resize(img_bgr, TARGET_SIZE, interpolation=cv2.INTER_LINEAR)
