@@ -473,6 +473,18 @@ La caméra capot donne une mesure nettement meilleure, conforme aux images rejou
 
 **Décision / suite :** `train_rl.py` et `play_rl.py` demandent maintenant à Windows de garder l'écran allumé (`windows_io.keep_awake`). Prochaine étape : Nathan regarde conduire `model_rl.pth` avec `play_rl.py`. Si le modèle ne s'est pas abîmé, on accélérera l'apprentissage de l'acteur.
 
+**Essai de `model_rl.pth` avec `play_rl.py` (Nathan) :** l'IA reste sur sa voie, se rattrape sur les petites sorties, ne zigzague pas et ne coupe pas les virages. Le modèle ne s'est donc pas abîmé. Mais à 0,6 d'accélérateur, elle sort encore assez souvent dans les virages, faute de freiner.
+
+**Pourquoi elle n'apprend pas à freiner :** l'exploration ne produisait que des coups de frein d'une image (1/15 s), trop courts pour ralentir la voiture. Le frein coûtait donc des points sans jamais éviter de sortie.
+
+**Nouveaux réglages :**
+- **Freinages d'exploration tenus** : le hasard ajouté au frein est gardé en moyenne 8 images (~0,5 s). Voir `trainer.ExplorationNoise` et `PPOConfig.brake_noise_hold_frames`.
+- **Frein moins cher** : `brake_weight` passe de 2 à 0,5. Freiner 1 s coûte alors 7,5 points, moins qu'une sortie (10 points, plus toute la conduite perdue ensuite).
+- **Apprentissage de l'acteur plus rapide** : taux de 3e-5 à 1e-4. À la reprise d'une session, ce sont les taux du réglage actuel qui s'appliquent, pas ceux de la sauvegarde.
+- 29/29 tests.
+
+**Suite :** reprise de la session à la mise à jour 28, jusqu'à 70.
+
 ---
 
 ## Où en est le projet

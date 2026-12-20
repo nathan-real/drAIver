@@ -43,6 +43,31 @@ def _to_tensor(obs, device):
     return torch.from_numpy(obs).unsqueeze(0).to(device)
 
 
+class ExplorationNoise:
+    """Hasard d'exploration, une valeur centrée réduite par action.
+
+    Direction (et accélérateur) : nouveau hasard à chaque image. Frein, en mode « toujours à fond » :
+    le même hasard est gardé en moyenne `hold_frames` images, pour explorer de vrais freinages
+    (~0,5 s) plutôt que des coups de frein d'une image, sans effet sur la voiture."""
+
+    def __init__(self, action_dim, hold_frames=1, rng=None):
+        self.action_dim = action_dim
+        self.hold_frames = max(1, int(hold_frames)) if action_dim == 2 else 1  # Seulement le frein seul
+        self.rng = rng or np.random.default_rng()
+        self.brake = None
+
+    def reset(self):
+        self.brake = None  # Nouvel épisode : nouveau tirage
+
+    def sample(self):
+        noise = self.rng.standard_normal(self.action_dim).astype(np.float32)
+        if self.hold_frames > 1:
+            if self.brake is None or self.rng.random() < 1.0 / self.hold_frames:
+                self.brake = noise[-1]
+            noise[-1] = self.brake
+        return noise
+
+
 def collect(env, policy, buffer, obs, config, control, log):
     """Remplit le tampon. Retourne (obs suivante, statistiques, interruption).
 
@@ -54,6 +79,7 @@ def collect(env, policy, buffer, obs, config, control, log):
     loop_short = getattr(env_config, "loop_short_steps", 0)
     loop_limit = getattr(env_config, "loop_episodes", 0)
     short_in_a_row = 0
+    noise = ExplorationNoise(policy.ACTION_DIM, getattr(config, "brake_noise_hold_frames", 1))
 
     while not buffer.is_full():
         command = control.poll()
@@ -61,7 +87,7 @@ def collect(env, policy, buffer, obs, config, control, log):
             env.pad.neutral()
             return obs, stats, command
 
-        raw, log_prob, value = policy.act(_to_tensor(obs, device))
+        raw, log_prob, value = policy.act(_to_tensor(obs, device), noise=noise.sample())
         env_action = ActorCritic.to_env_action(raw)[0].cpu().numpy()
         next_obs, reward, terminated, truncated, info = env.step(env_action)
         episode_length += 1
@@ -82,6 +108,7 @@ def collect(env, policy, buffer, obs, config, control, log):
             stats["reasons"][info["reason"] if terminated else "timeout"] += 1
             short_in_a_row = short_in_a_row + 1 if terminated and episode_length < loop_short else 0
             episode_length = 0
+            noise.reset()
             if loop_limit and short_in_a_row >= loop_limit:
                 # Boucle de respawn : la voiture repart toujours du même mauvais endroit
                 env.pad.neutral()
@@ -135,6 +162,10 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
     if optimizer_state:
         ppo.actor_optimizer.load_state_dict(optimizer_state["actor"])
         ppo.critic_optimizer.load_state_dict(optimizer_state["critic"])
+        # La sauvegarde contient aussi les anciens taux d'apprentissage : on applique ceux du réglage actuel
+        for optimizer, lr in ((ppo.actor_optimizer, config.actor_lr), (ppo.critic_optimizer, config.critic_lr)):
+            for group in optimizer.param_groups:
+                group["lr"] = lr
 
     log(f"Dossier de la session : {run_dir}")
     log("Entrée : pause / reprise. Échap ou Ctrl+C : arrêt propre.")

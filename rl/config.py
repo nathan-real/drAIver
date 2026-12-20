@@ -102,7 +102,9 @@ class RewardConfig:
     # ... et coût du frein, par image et par unité de frein (1 = frein à fond). Trop faible : l'IA freine
     # par prudence et roule au pas. Trop fort : elle ne freine jamais et sort dans les virages. À régler
     # en regardant les premiers entraînements (colonne mean_brake du journal).
-    brake_weight: float = 2.0
+    # 2,0 au départ : après 28 mises à jour, l'IA ne freinait jamais (étape 15). À 0,5, freiner 1 s
+    # coûte 7,5 points, moins qu'une sortie (10 points, plus toute la conduite perdue ensuite).
+    brake_weight: float = 0.5
 
     # Mode « vitesse » : vitesse (normalisée, 1 = vitesse max calibrée) x qualité de position sur la route
     speed_weight: float = 1.0
@@ -185,7 +187,9 @@ class PPOConfig:
     max_grad_norm: float = 0.5
     entropy_coef: float = 0.0
 
-    actor_lr: float = 3e-5  # Petit : l'acteur sait déjà conduire, on l'affine
+    # L'acteur sait déjà conduire, on l'affine. 3e-5 au départ : après 18 mises à jour, il n'avait presque
+    # pas changé (et ne s'était pas abîmé, vérifié par Nathan avec play_rl.py) ; passé à 1e-4 (étape 15)
+    actor_lr: float = 1e-4
     critic_lr: float = 3e-4  # Plus grand : le critique part de zéro
     # Mises à jour où seul le critique apprend (l'acteur reste intact). 3 ne suffisaient pas dans le jeu :
     # le critique n'expliquait que 15 % des écarts de récompense (étape 15)
@@ -197,6 +201,11 @@ class PPOConfig:
     # brake_deadzone (0,1) sur environ 13 % des images, de quoi découvrir le frein sans rouler au pas.
     # (Avec 0,05, seulement 4 % : au premier essai dans le jeu, l'IA n'a jamais freiné, étape 15.)
     full_throttle_std: tuple = (0.10, 0.08)
+    # Exploration du frein en freinages tenus : le hasard ajouté au frein est gardé en moyenne
+    # `brake_noise_hold_frames` images (~0,5 s) au lieu d'être retiré à chaque image. Un coup de frein de
+    # 1/15 s ne ralentit pas la voiture : l'IA ne pouvait pas découvrir qu'un vrai freinage avant un
+    # virage évite une sortie (étape 15). 1 = hasard indépendant à chaque image (ancien comportement).
+    brake_noise_hold_frames: int = 8
     min_std: float = 0.02
     init_throttle: float = 0.4  # Même valeur que THROTTLE dans main.py
     init_brake: float = 0.02

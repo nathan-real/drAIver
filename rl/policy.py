@@ -126,11 +126,19 @@ class ActorCritic(nn.Module):
         return Normal(self.mean_action(x), std)
 
     @torch.no_grad()
-    def act(self, x, deterministic=False):
+    def act(self, x, deterministic=False, noise=None):
         """Retourne (action brute, log-probabilité, valeur). L'action brute est l'échantillon non
-        borné : c'est lui qui sert aux calculs de PPO. Pour le jeu, passer par to_env_action."""
+        borné : c'est lui qui sert aux calculs de PPO. Pour le jeu, passer par to_env_action.
+
+        noise : hasard « centré réduit » fourni de l'extérieur (une valeur par action), pour garder le
+        même hasard sur plusieurs images (freinages tenus, voir trainer.ExplorationNoise)."""
         dist = self.distribution(x)
-        raw = dist.mean if deterministic else dist.sample()
+        if deterministic:
+            raw = dist.mean
+        elif noise is not None:
+            raw = dist.mean + dist.stddev * torch.as_tensor(noise, dtype=dist.mean.dtype, device=dist.mean.device)
+        else:
+            raw = dist.sample()
         return raw, dist.log_prob(raw).sum(-1), self.value(x)
 
     def evaluate(self, x, raw_action):

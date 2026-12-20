@@ -485,6 +485,26 @@ def test_training_loop_runs_and_saves_in_simulator():
     assert not torch.equal(steering_head_before, policy.actor_head[5].weight)  # L'acteur a bien appris à la maj 2
 
 
+def test_brake_exploration_is_held_over_several_frames():
+    from rl.trainer import ExplorationNoise
+
+    noise = ExplorationNoise(2, hold_frames=8, rng=np.random.default_rng(0))
+    samples = np.array([noise.sample() for _ in range(4000)])
+    brake_changes = np.mean(samples[1:, 1] != samples[:-1, 1])
+    steer_changes = np.mean(samples[1:, 0] != samples[:-1, 0])
+    assert 0.08 < brake_changes < 0.17 and steer_changes == 1.0  # Frein tenu ~8 images, direction libre
+    assert abs(samples[:, 1].std() - 1.0) < 0.15  # Même amplitude qu'un hasard normal
+    noise.reset()
+    assert noise.sample()[1] != samples[-1, 1]  # Nouvel épisode : nouveau tirage
+    assert ExplorationNoise(3, hold_frames=8).hold_frames == 1  # Ancien mode : rien de tenu
+
+    policy = ActorCritic(n_stack=2, init_std=(0.1, 0.08), full_throttle=True)
+    x = torch.zeros((1, 6, 27, 128), dtype=torch.uint8)
+    raw, _, _ = policy.act(x, noise=np.array([1.0, 2.0], np.float32))
+    mean = policy.mean_action(x)[0]
+    assert torch.allclose(raw[0], mean + torch.tensor([0.1, 0.16]), atol=1e-5)
+
+
 def test_collect_pauses_when_respawn_loops():
     from rl.trainer import collect
 
