@@ -56,7 +56,7 @@ def make_env(seed=0, calibration=None, env_config=None, game=None):
 
 def fake_vision(**changes):
     base = dict(road_left=1.0, road_right=1.0, road_score=1.0, road_factor=1.0, off_road=False,
-                barrier_ratio=0.0, barrier_contact=False, speed_units=5.0, speed=0.6, flow_pixels=500)
+                speed_units=5.0, speed=0.6, flow_pixels=500)
     base.update(changes)
     return VisionResult(**base)
 
@@ -159,7 +159,27 @@ def test_full_throttle_pedals():
 def test_vision_on_reference_screenshot():
     result = RoadAnalyzer().analyze(cv2.resize(reference_screenshot(), (320, 180), interpolation=cv2.INTER_AREA), 0.0)
     assert not result.off_road and result.road_score > 0.9
-    assert not result.barrier_contact
+
+
+def test_barriers_are_not_mistaken_for_road():
+    # Glissière et muret sont gris comme la route (captures de Nathan, 22/12/2026). Avant la règle du plus
+    # large morceau, la voiture contre la glissière était jugée « sur la route »
+    calibration = Calibration(road_a=128.4, road_b=136.3, l_min=57.5, l_max=159.0)  # Celle du jeu, le 22/12
+    for name in ("capture_contre_glissiere_2026-12-22.png", "capture_contre_muret_2026-12-22.png"):
+        image = cv2.imread(os.path.join(ROOT, "settings", name))
+        if image is None:
+            raise Skip(f"{name} absente")
+        frame = cv2.resize(image, (320, 180), interpolation=cv2.INTER_AREA)
+        results = [RoadAnalyzer(calibration, keep_masks=keep).analyze(frame, 0.0) for keep in (False, True)]
+        assert all(r.off_road and r.road_right < 0.1 for r in results), (name, results[0].road_right)
+
+
+def test_keep_widest_run():
+    from rl.vision import keep_widest_run
+
+    mask = np.array([[1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0], [0] * 12], np.uint8)
+    kept = keep_widest_run(mask, gap_max=1)  # Trou d'un pixel comblé, petit morceau isolé retiré
+    assert kept[0].tolist() == [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0] and not kept[1].any()
 
 
 def test_vision_detects_leaving_the_road_in_sim():
@@ -171,9 +191,6 @@ def test_vision_detects_leaving_the_road_in_sim():
         scores[offset] = analyzer.analyze(game.grab(), 0.0)
     assert not scores[0.0].off_road and not scores[1.0].off_road
     assert scores[3.0].off_road and scores[5.0].off_road
-    # Détection des barrières désactivée (VisionConfig.barrier_enabled) : jamais de contact,
-    # même à 1,5 m de la clôture
-    assert not any(result.barrier_contact for result in scores.values())
 
 
 def test_speed_estimate_increases_with_real_speed():
@@ -243,9 +260,8 @@ def test_reward_signs():
     medium = tracker.step(fake_vision(speed=0.5)).value
     slow = tracker.step(fake_vision(speed=0.05)).value
     off = tracker.step(fake_vision(off_road=True, road_score=0.0, road_factor=0.0)).value
-    barrier = tracker.step(fake_vision(barrier_contact=True)).value
     assert fast > medium > 0 > slow
-    assert off < 0 and barrier < medium
+    assert off < 0 < medium
 
 
 def test_reward_rewards_speed_only_on_the_road():
@@ -309,10 +325,6 @@ def test_reward_episode_endings():
     after_grace()  # Un événement isolé ne termine pas l'épisode
     tracker.step(fake_vision(**both))
     assert not tracker.step(fake_vision()).terminated
-
-    tracker.reset()
-    results = [tracker.step(fake_vision(barrier_contact=True)) for _ in range(config.barrier_max_frames)]
-    assert results[-1].reason == "barrier"
 
     tracker.reset()
     results = [tracker.step(fake_vision(speed=0.0)) for _ in range(config.grace_frames + config.stuck_frames)]

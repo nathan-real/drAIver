@@ -4,8 +4,6 @@ Aucune donnée interne du jeu n'est lue. À partir de l'image d'analyse (BGR, 32
 on déduit :
 - si la voiture est sur la route (couleur de l'asphalte dans les zones de passage, là où
   la voiture va passer juste devant le capot) ;
-- si elle touche une barrière (pixels sombres et bruns juste à côté de la voiture ;
-  désactivé pour l'instant, voir VisionConfig.barrier_enabled) ;
 - sa vitesse (défilement du sol entre deux images, par flux optique). Dans le vrai jeu, elle
   est mesurée à part, à ~80 images/s (windows_io.SpeedMeter), car à 15 images/s le sol
   bouge trop entre deux images.
@@ -31,13 +29,10 @@ class VisionResult:
     road_score: float  # min(gauche, droite) : le côté le plus proche du bord
     road_factor: float  # 0 = au bord/hors route, 1 = bien sur la route (sert à la récompense)
     off_road: bool
-    barrier_ratio: float  # Part de pixels "barrière" dans les zones de contact
-    barrier_contact: bool
     speed_units: float  # Vitesse lissée, en unités du flux optique (sert à la calibration)
     speed: float  # Vitesse normalisée : 0 = arrêt, 1 = vitesse max calibrée
     flow_pixels: int  # Nombre de pixels utilisés pour la vitesse (0 = pas de mesure)
-    road_mask: object = None  # Masques pour l'affichage de debug (None si non demandés)
-    barrier_mask: object = None
+    road_mask: object = None  # Masque de la route pour l'affichage de debug (None si non demandé)
 
 
 def zone_bounds(box, width, height):
@@ -51,6 +46,21 @@ def zone_bounds(box, width, height):
 def zone_ratio(mask, box):
     px0, py0, px1, py1 = zone_bounds(box, mask.shape[1], mask.shape[0])
     return float(mask[py0:py1, px0:px1].mean())
+
+
+def keep_widest_run(mask, gap_max):
+    """Sur chaque ligne du masque, ne garde que le plus large morceau continu (la chaussée).
+
+    Une glissière ou un muret, gris comme la route mais séparés d'elle par de l'herbe, sont écartés.
+    Les trous de `gap_max` pixels ou moins ne coupent pas un morceau."""
+    kept = np.zeros_like(mask)
+    for y, row in enumerate(mask):
+        columns = np.flatnonzero(row)
+        if len(columns):
+            runs = np.split(columns, np.flatnonzero(np.diff(columns) > gap_max + 1) + 1)
+            widest = max(runs, key=len)
+            kept[y, widest[0] : widest[-1] + 1] = 1
+    return kept
 
 
 @dataclass
@@ -160,9 +170,9 @@ class RoadAnalyzer:
         # À appeler au début de chaque épisode : plus d'image précédente
         self.speed_estimator.reset()
 
-    # ----- Route et barrières -----
+    # ----- Route -----
 
-    def _masks(self, frame):
+    def _road_mask(self, frame):
         cal, cfg = self.calibration, self.config
         lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
         lightness = lab[..., 0]
@@ -179,13 +189,13 @@ class RoadAnalyzer:
         road[hy0:hy1, hx0:hx1] = False  # Le capot n'est pas de la route (blanc, il passerait pour une ligne)
         road = cv2.morphologyEx(road.astype(np.uint8), cv2.MORPH_CLOSE, self._close_kernel)
 
-        # Barrière : sombre ET chaude (bois). L'asphalte, même à l'ombre, reste neutre.
-        barrier = (
-            (lightness < cfg.barrier_l_max)
-            & ((b - 128.0) > cfg.barrier_b_min)
-            & ((a - 128.0) < cfg.barrier_a_max)
-        ).astype(np.uint8)
-        return road, barrier
+        # Seules les lignes des zones de passage servent ; pour l'affichage, on traite toute l'image
+        top, bottom = 0, frame.shape[0]
+        if not self.keep_masks:
+            zones = [zone_bounds(box, frame.shape[1], frame.shape[0]) for box in (cfg.path_left, cfg.path_right)]
+            top, bottom = min(zone[1] for zone in zones), max(zone[3] for zone in zones)
+        road[top:bottom] = keep_widest_run(road[top:bottom], cfg.road_gap_max)
+        return road
 
     # ----- Analyse complète d'une image -----
 
@@ -193,14 +203,12 @@ class RoadAnalyzer:
         """`speed` : SpeedReading du compteur en tâche de fond (vrai jeu). Si None, la vitesse est
         mesurée ici, image par image (simulateur, tests)."""
         cfg, cal = self.config, self.calibration
-        road, barrier = self._masks(frame)
+        road = self._road_mask(frame)
 
         road_left = zone_ratio(road, cfg.path_left)
         road_right = zone_ratio(road, cfg.path_right)
         road_score = min(road_left, road_right)
         road_factor = float(np.clip((road_score - cfg.offroad_ratio) / (cfg.good_ratio - cfg.offroad_ratio), 0.0, 1.0))
-
-        barrier_ratio = max(zone_ratio(barrier, cfg.barrier_left), zone_ratio(barrier, cfg.barrier_right))
 
         if speed is None:
             self.speed_estimator.update(frame, timestamp)
@@ -215,12 +223,8 @@ class RoadAnalyzer:
             road_score=road_score,
             road_factor=road_factor,
             off_road=road_score < cfg.offroad_ratio,
-            barrier_ratio=barrier_ratio,
-            # Détection désactivable (VisionConfig.barrier_enabled) : le ratio reste calculé pour l'affichage
-            barrier_contact=cfg.barrier_enabled and barrier_ratio >= cfg.barrier_ratio_min,
             speed_units=speed_units,
             speed=normalized,
             flow_pixels=flow_pixels,
             road_mask=road if self.keep_masks else None,
-            barrier_mask=barrier if self.keep_masks else None,
         )

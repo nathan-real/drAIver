@@ -543,7 +543,16 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - 32/32 tests. Le nouveau délai n'a pas encore été essayé dans le jeu.
 - **Protection si une fenêtre recouvre le jeu** (la capture copie l'écran : l'IA verrait l'autre fenêtre). À chaque image, on demande à Windows quelle fenêtre se trouve sous 144 points de la zone de jeu (`fenetre_jeu.fenetre_par_dessus`). Si le jeu est recouvert, l'entraînement relâche les commandes, jette la collecte en cours et reprend seul quand le jeu est de nouveau visible et au premier plan. 34/34 tests.
 
-**Suite :** Nathan prend des captures (virage serré, forêt, pont, barrières, roues dans l'herbe) et on recale les zones dessus.
+- **Zones revues sur 16 captures de Nathan** (forêt, glissières, clôtures en bois, muret ; pas de pont trouvé en plus de 20 min) :
+  - à l'ombre des forêts, la route est bien reconnue (89 à 100 % dans les deux zones) : les sorties y viennent plutôt de la conduite ;
+  - contre une glissière, le métal gris était pris pour de la route, et la voiture jugée « sur la route » ;
+  - la détection des barrières par couleur confondait le bois avec les arbres et l'herbe à l'ombre.
+- **Correction** (`vision.keep_widest_run`) : sur chaque ligne de l'image, seul le plus large morceau gris compte comme route. Les 5 captures contre une barrière sont maintenant toutes « hors route » (4 sur 5 avant), les 11 autres restent « sur la route ». Sur le dataset, « hors route » passe de 3,4 à 3,5 % en conduite normale et de 1,0 à 1,4 % en fin de clip de récupération.
+- **Détection des barrières supprimée** : toucher une barrière compte comme une sortie de route. Les deux zones de passage n'ont pas bougé. Deux captures servent de tests (`settings/capture_contre_*.png`). 36/36 tests.
+
+**Reste à vérifier :** les ponts, une seule roue dans l'herbe, les virages très serrés.
+
+**Suite :** enregistrer des clips (forêts, virages serrés, ponts si on en trouve), puis réentraîner le modèle supervisé.
 
 ---
 
@@ -553,13 +562,13 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 - **Ce qui marche :** le modèle supervisé (second modèle, `model.pth`) suit la route seul avec un accélérateur fixe.
 - **En cours :** préparer un nouvel entraînement RL depuis zéro (étape 16), en commençant par revoir les zones de vision, sur la branche `rl`. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
-- **Vision du RL :** adaptée à la caméra capot et vérifiée dans le jeu (étape 12) ; détection des barrières désactivée pour l'instant.
+- **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.
 - **Prochaines étapes :**
   1. suivre le plan de l'étape 16 : zones de vision, nouveaux clips et réentraînement du supervisé, correction du frein, puis RL relancé de zéro avec des règles figées ;
   2. monter l'accélérateur maximum (0,6 → 0,8 → 1) quand l'IA s'en sort ;
-  3. plus tard : une détection des barrières qui gère tous leurs types (bois, métal, forêt).
+  3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
 

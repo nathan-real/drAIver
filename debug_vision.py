@@ -1,4 +1,4 @@
-"""Montre ce que la vision "voit" : route, barrières, zones de mesure, vitesse.
+"""Montre ce que la vision "voit" : route, zones de mesure, vitesse.
 
 C'est l'outil à utiliser AVANT tout entraînement pour vérifier que la détection marche
 dans votre jeu, et pour régler les zones de rl/config.py si besoin.
@@ -12,9 +12,9 @@ L'affichage se place à droite du jeu : rien ne doit recouvrir le jeu, car c'est
 Ce programme ne conduit pas : conduisez vous-même, ou lancez main.py dans un autre terminal.
 F8 (même depuis le jeu) enregistre l'image brute et l'image annotée dans captures_vision/.
 
-Légende : vert = route détectée, rouge = barrière détectée (détection désactivée pour l'instant).
+Légende : vert = route détectée (sur chaque ligne, le plus large morceau gris seulement).
 Cadres : blanc = capot, vert/rouge = zones de passage, là où la voiture va passer (rouge = hors route),
-orange = zones de contact avec une barrière, bleu = zone où la vitesse est mesurée,
+bleu = zone où la vitesse est mesurée,
 jaune = bande de l'image donnée au réseau (processing.py) : l'IA ne voit rien en dehors.
 """
 
@@ -45,8 +45,6 @@ def draw_overlay(frame, result, config, calibration=None, scale=SCALE):
     shown = frame.copy()
     if result.road_mask is not None:
         shown[result.road_mask > 0] = (0.65 * shown[result.road_mask > 0] + 0.35 * np.array([0, 255, 0])).astype(np.uint8)
-    if result.barrier_mask is not None:
-        shown[result.barrier_mask > 0] = (0.3 * shown[result.barrier_mask > 0] + 0.7 * np.array([0, 0, 255])).astype(np.uint8)
     shown = cv2.resize(shown, (width * scale, height * scale), interpolation=cv2.INTER_NEAREST)
 
     def rectangle(box, color):
@@ -59,13 +57,9 @@ def draw_overlay(frame, result, config, calibration=None, scale=SCALE):
     off_color = (0, 0, 255) if result.off_road else (0, 200, 0)
     rectangle(config.path_left, off_color)
     rectangle(config.path_right, off_color)
-    rectangle(config.barrier_left, (0, 140, 255))
-    rectangle(config.barrier_right, (0, 140, 255))
 
     lines = [
         f"route G {result.road_left:.2f}  D {result.road_right:.2f}  -> {'HORS ROUTE' if result.off_road else 'sur la route'}",
-        f"barriere {result.barrier_ratio:.3f}  -> "
-        + (("CONTACT" if result.barrier_contact else "rien") if config.barrier_enabled else "(detection desactivee)"),
         f"vitesse {result.speed:.2f}"
         + (f" = {result.speed * calibration.speed_ref_kmh:.0f} km/h" if calibration and calibration.calibrated else "")
         + f"  (flux {result.speed_units:.2f}, {result.flow_pixels} px)",

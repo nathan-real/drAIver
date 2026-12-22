@@ -2,7 +2,7 @@
 
 Cycle d'une image (15 par seconde) :
     action du réseau -> manette -> attente du prochain "tick" -> capture d'écran
-    -> vision (route, barrière, vitesse) -> récompense -> nouvelle observation
+    -> vision (route, vitesse) -> récompense -> nouvelle observation
 
 Pédales : en mode « toujours à fond » (EnvConfig.full_throttle), le réseau ne commande que la
 direction et le frein ; la voiture accélère dès qu'elle ne freine pas (action_to_controls).
@@ -207,7 +207,6 @@ class DrivingEnv:
             "road_right": vision.road_right,
             "road_score": vision.road_score,
             "off_road": vision.off_road,
-            "barrier_contact": vision.barrier_contact,
             "reason": outcome.reason,
             "reward_parts": outcome.parts,
             "pedals": (throttle, brake),

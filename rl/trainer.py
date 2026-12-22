@@ -24,7 +24,7 @@ from .ppo import PPO, RolloutBuffer
 
 LOG_FIELDS = [
     "update", "total_steps", "reward_per_step", "mean_speed", "mean_brake", "episodes", "mean_episode_length",
-    "off_road", "barrier", "stuck", "timeout", "lag", "policy_loss", "value_loss", "kl",
+    "off_road", "stuck", "timeout", "lag", "policy_loss", "value_loss", "kl",
     "clip_fraction", "explained_variance", "std_steer", "std_throttle", "std_brake", "actor_trained",
 ]
 
@@ -317,7 +317,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 "mean_brake": stats["brake"] / buffer.size,
                 "episodes": episodes,
                 "mean_episode_length": stats["length"] / episodes if episodes else float("nan"),
-                "off_road": reasons["off_road"], "barrier": reasons["barrier"],
+                "off_road": reasons["off_road"],
                 "stuck": reasons["stuck"], "timeout": reasons["timeout"],
                 "lag": env.lag_count - lag_before,
                 "policy_loss": ppo_stats["policy_loss"], "value_loss": ppo_stats["value_loss"],
@@ -357,7 +357,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 f"Maj {update:3d}/{n_updates} | {time.perf_counter() - started:5.1f}s | "
                 f"récomp/image {row['reward_per_step']:6.3f} | vitesse {row['mean_speed']:.2f} | "
                 f"frein {row['mean_brake']:.2f} | "
-                f"épisodes {episodes:2d} (route {reasons['off_road']}, barrière {reasons['barrier']}, "
+                f"épisodes {episodes:2d} (route {reasons['off_road']}, "
                 f"arrêt {reasons['stuck']}) | KL {row['kl']:.4f} | VarExp {row['explained_variance']:.2f}"
                 f"{'' if actor_enabled else ' | échauffement du critique'}{saved}"
             )

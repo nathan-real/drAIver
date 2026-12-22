@@ -34,10 +34,9 @@ PART_NAMES = {
     "speed": "Vitesse",
     "slow": "Lenteur",
     "off_road": "Hors route",
-    "barrier": "Barrière",
     "terminal": "Fin d'épisode",
 }
-REASONS = {"off_road": "sortie de route", "barrier": "barrière", "stuck": "voiture arrêtée", "timeout": "durée maximale"}
+REASONS = {"off_road": "sortie de route", "stuck": "voiture arrêtée", "timeout": "durée maximale"}
 
 
 def _font(size, bold=False):

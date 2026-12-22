@@ -18,7 +18,7 @@ MODEL_FRAME_SIZE = (128, 72)  # (largeur, hauteur) : image donnée au réseau, c
 
 @dataclass
 class VisionConfig:
-    """Détection de la route, des barrières et de la vitesse à partir de l'image seule."""
+    """Détection de la route et de la vitesse à partir de l'image seule."""
 
     # Image d'analyse (plus grande que celle du réseau, pour mieux voir le mouvement)
     frame_size: tuple = (320, 180)
@@ -43,23 +43,12 @@ class VisionConfig:
     line_l_min: float = 150.0
     line_chroma_max: float = 7.0
 
-    # Détection des barrières : DÉSACTIVÉE pour l'instant (décision du 19/12/2026). Le jeu a plusieurs
-    # types de barrières (bois, glissières en métal, forêt) et la détection ne reconnaît que le bois
-    # brun, en confondant les buissons. Désactivée, barrier_contact reste toujours faux : ni punition
-    # ni fin d'épisode « barrière ». Le masque reste affiché par debug_vision.py.
-    # Garde-fou : la récompense de vitesse est multipliée par la position sur la route (road_factor),
-    # donc frotter une barrière, au bord et ralenti, ne rapporte rien. À surveiller à l'entraînement.
-    barrier_enabled: bool = False
-
-    # Zones de contact avec une barrière (de part et d'autre de la voiture).
-    # ATTENTION : encore celles de la caméra de poursuite, à recaler avant de réactiver.
-    barrier_left: tuple = (0.16, 0.55, 0.34, 0.85)
-    barrier_right: tuple = (0.66, 0.55, 0.84, 0.85)
-    barrier_ratio_min: float = 0.04  # Part de pixels "bois" dans la zone pour parler de contact
-    # Pixel "barrière" = sombre ET chaud (bois brun). Valeurs en échelle Lab d'OpenCV.
-    barrier_l_max: float = 95.0
-    barrier_b_min: float = 14.0  # (b - 128) minimal : couleur jaune-brun
-    barrier_a_max: float = -3.0  # (a - 128) maximal : pas de gris neutre
+    # Glissières en métal et murets sont gris comme l'asphalte. Une bande d'herbe les sépare de la chaussée :
+    # sur chaque ligne de l'image, seul le plus large morceau « route » est gardé (22/12/2026). Des morceaux
+    # séparés par `road_gap_max` pixels ou moins (sur 320) sont considérés comme un seul.
+    # Pas de détection des barrières : par la couleur, elle confondait bois, arbres et herbe à l'ombre.
+    # Toucher une barrière, c'est avoir quitté la chaussée : c'est puni comme une sortie de route.
+    road_gap_max: int = 3
 
     # Estimation de la vitesse par flux optique sur le sol devant la voiture.
     # Dans le vrai jeu, elle tourne en tâche de fond à ~80 images/s (windows_io.SpeedMeter) : à
@@ -114,9 +103,8 @@ class RewardConfig:
     slow_speed: float = 0.25
     slow_weight: float = 0.5
 
-    # Punitions à chaque image passée hors route / contre une barrière
+    # Punitions à chaque image passée hors route
     offroad_step: float = 1.0
-    barrier_step: float = 2.0
 
     # Fin d'épisode : nombre d'images consécutives avant de déclarer l'événement (anti-bruit).
     # Sortie de route : punie à chaque image, mais fin (touche R) seulement après ~4 s sans revenir
@@ -130,14 +118,12 @@ class RewardConfig:
     # Après un respawn, la voiture est posée sur la voie de gauche : 2 s sans fin d'épisode pour sortie de
     # route, le temps qu'elle retrouve sa place (les punitions par image restent)
     respawn_grace_frames: int = 30
-    barrier_max_frames: int = 3
     stuck_speed: float = 0.03  # Vitesse considérée comme "à l'arrêt"
     stuck_frames: int = 45  # ~3 s à l'arrêt
     grace_frames: int = 20  # Après une remise en route, pas de malus de lenteur (~1,3 s)
 
     # Punitions ponctuelles à la fin de l'épisode
     offroad_end: float = 10.0
-    barrier_end: float = 15.0
     stuck_end: float = 5.0
 
 

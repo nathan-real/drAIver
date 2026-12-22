@@ -417,11 +417,11 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 
 | Fichier | Rôle |
 |---|---|
-| `rl/` | **Apprentissage par renforcement** : vision (route, barrières, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
+| `rl/` | **Apprentissage par renforcement** : vision (route, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
 | `train_rl.py` | **Entraînement par renforcement** à partir de `model.pth` |
 | `play_rl.py` | **Conduite par le modèle RL** (équivalent de `main.py`, avec accélérateur et frein) |
 | `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant `train_rl.py` |
-| `debug_vision.py` | **Affiche ce que la vision détecte** (route, barrières, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
+| `debug_vision.py` | **Affiche ce que la vision détecte** (route, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
 | `tests/test_rl.py` | **Tests** du module RL, sans avoir besoin du jeu |
 | `HISTORIQUE.md` | **Historique du projet** étape par étape, à compléter à chaque étape importante |
 | `RECAP_RL.txt` | **Récapitulatif technique** de tout ce qui a été ajouté pour le RL, écrit pour être lu par une IA |
@@ -499,7 +499,7 @@ L'accélérateur maximum commence à **0,6** (`--max-throttle`), car le modèle 
 | Conduite rapide sur la route | Récompense (mode « vitesse ») | Vitesse estimée, multipliée par la qualité de position sur la route |
 | Conduite trop lente | Malus (mode « vitesse ») | Vitesse estimée sous 25 % de la vitesse maximale |
 | Sortie de route | Punition à chaque image, puis fin de l'épisode après ~4 s sans revenir sur la route | La couleur de l'asphalte disparaît dans une des deux zones de passage (la chaussée juste devant le capot, là où passeront les côtés de la voiture) |
-| Barrière touchée | Punition plus forte, puis fin de l'épisode (**désactivé pour l'instant**) | Pixels sombres et bruns (le bois) juste à côté de la voiture |
+| Barrière touchée | Comme une sortie de route | Pas de détection à part : une barrière est toujours vue hors de la chaussée. Sur chaque ligne de l'image, seul le plus large morceau gris compte comme route, ce qui écarte glissières et murets |
 | Voiture à l'arrêt ~3 s | Fin de l'épisode | Vitesse estimée proche de zéro |
 
 La **vitesse** vient du défilement du sol d'une image à l'autre (flux optique), pas du compteur du jeu : le compteur est différent dans chaque jeu, alors que le mouvement de la route se voit partout. À 15 images par seconde, le sol bouge trop entre deux images pour être suivi. Un **compteur par vision** tourne donc en tâche de fond (`SpeedMeter`, dans `rl/windows_io.py`) : il capture et mesure environ 80 fois par seconde, et l'agent lit la dernière valeur à chaque décision. Le compteur du jeu ne sert qu'une fois, pendant `calibrate.py`, pour convertir la mesure en km/h. Cette mesure est fiable en ligne droite mais pas sur une carte à virages : en mode « toujours à fond », elle ne sert qu'à détecter la voiture arrêtée. Le modèle reçoit aussi **les 4 dernières images** empilées au lieu d'une seule, pour percevoir le mouvement.
@@ -533,6 +533,6 @@ Pendant `train_rl.py` et `play_rl.py`, une **fenêtre de suivi** s'ouvre à droi
 
 - **Le respawn** : touche R, validé dans le jeu le 19/12/2026.
 - **Les zones de détection** : recalées pour la caméra capot dans la fenêtre fixe 1280 × 720 et vérifiées dans le jeu (voir `HISTORIQUE.md`, étape 12).
-- **Les barrières** : détection **désactivée** pour l'instant (`VisionConfig.barrier_enabled`), car le jeu a plusieurs types de barrières et seule celle en bois était reconnue. À surveiller : que l'agent n'apprenne pas à s'appuyer sur les barrières.
+- **Les barrières** : les toucher compte comme une sortie de route (voir le tableau des récompenses). À vérifier : les ponts, où la barrière touche peut-être la chaussée, et les murets qui paraîtraient plus larges que la route.
 - **La mesure de vitesse** : fiable entre 0 et 145 km/h sur une ligne droite (erreur moyenne de 10 km/h), à environ 80 images/s. Au-delà, elle n'est plus fiable, mais on y roule rarement. Reste à la valider sur la carte à virages.
 - **L'équilibre des récompenses** : valeurs de départ raisonnables, à ajuster en observant `rl_runs/<session>/progress.png`.

@@ -1,7 +1,7 @@
 """Entraînement par renforcement (PPO) à partir du modèle supervisé.
 
 L'agent conduit dans le vrai jeu, reçoit des récompenses calculées à partir de l'image seule
-(route, barrières) et améliore sa politique. Le modèle supervisé model.pth sert de point de
+(route) et améliore sa politique. Le modèle supervisé model.pth sert de point de
 départ : au début l'agent tourne exactement comme avant.
 
 Mode par défaut « toujours à fond » (--mode frein) : la voiture accélère en permanence et l'IA
@@ -10,7 +10,7 @@ L'accélérateur maximum commence à 0,6 : montez-le (--max-throttle 0.8, puis 1
 quand l'IA s'en sort. Ancien mode : --mode vitesse (récompense = vitesse mesurée par vision).
 
 AVANT DE LANCER (voir RECAP_RL.txt) :
-  1. uv run python debug_vision.py     -> vérifier que route / barrières / vitesse sont bien détectées
+  1. uv run python debug_vision.py     -> vérifier que route / vitesse sont bien détectées
   2. uv run python calibrate.py        -> écrit rl_calibration.json
   3. Respawn : touche R du clavier (réglage par défaut). Le jeu doit avoir la main.
 

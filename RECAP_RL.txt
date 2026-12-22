@@ -36,8 +36,10 @@
 - Caméra : poursuite, voiture BLANCHE FIXE au centre-bas de l'image (x 0.34-0.66, y 0.38-0.78).
   [MAJ 19/12/2026] FAUX pour le projet : le dataset et le jeu utilisent la CAMÉRA CAPOT. VisionConfig recalé :
   car_box remplacé par hood_box=(0,0.765,1,1) (exclu de la route et du flux), wheel_left/wheel_right RENOMMÉS
-  path_left=(0.37,0.70,0.42,0.76) / path_right=(0.58,0.70,0.63,0.76) (zones de passage devant le capot), horizon_y=0.50, flow_roi=(0,0.56,1,0.765), barrier_enabled=False
-  (barrier_contact toujours faux). rl/sim.py rend un capot (HOOD_TOP 0.767, horizon 0.50, caméra 1.2 m).
+  path_left=(0.37,0.70,0.42,0.76) / path_right=(0.58,0.70,0.63,0.76) (zones de passage devant le capot), horizon_y=0.50, flow_roi=(0,0.56,1,0.765).
+  DEPUIS LE 22/12/2026 : détection des barrières SUPPRIMÉE (champs barrier_* de config, VisionResult, reward, journal ;
+  les passages plus bas qui en parlent sont périmés). vision.keep_widest_run : par ligne, seul le plus large morceau
+  de route est gardé (road_gap_max=3), ce qui écarte glissières et murets gris -> contact barrière = off_road. rl/sim.py rend un capot (HOOD_TOP 0.767, horizon 0.50, caméra 1.2 m).
   Référence de test : settings/capture_capot_2026-12-19_1280x720.png. Respawn : touche R avec scancode
   (windows_io.press_key). Les sections 4.x ci-dessous décrivent l'état d'origine. Voir HISTORIQUE.md étape 12.
   [MAJ 20/12/2026] VITESSE refaite (HISTORIQUE.md étapes 13-14) : à 15 FPS le flux échoue dans le vrai jeu.
