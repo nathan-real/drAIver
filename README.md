@@ -421,7 +421,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `train_rl.py` | **Entraînement par renforcement** à partir de `model.pth` |
 | `play_rl.py` | **Conduite par le modèle RL** (équivalent de `main.py`, avec accélérateur et frein) |
 | `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant `train_rl.py` |
-| `debug_vision.py` | **Affiche ce que la vision détecte** (route, barrières, vitesse), pour vérifier et régler |
+| `debug_vision.py` | **Affiche ce que la vision détecte** (route, barrières, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
 | `tests/test_rl.py` | **Tests** du module RL, sans avoir besoin du jeu |
 | `HISTORIQUE.md` | **Historique du projet** étape par étape, à compléter à chaque étape importante |
 | `RECAP_RL.txt` | **Récapitulatif technique** de tout ce qui a été ajouté pour le RL, écrit pour être lu par une IA |
@@ -498,7 +498,7 @@ L'accélérateur maximum commence à **0,6** (`--max-throttle`), car le modèle 
 | Freinage | Malus proportionnel au frein (mode « toujours à fond ») | Frein commandé par l'agent |
 | Conduite rapide sur la route | Récompense (mode « vitesse ») | Vitesse estimée, multipliée par la qualité de position sur la route |
 | Conduite trop lente | Malus (mode « vitesse ») | Vitesse estimée sous 25 % de la vitesse maximale |
-| Sortie de route | Punition à chaque image, puis fin de l'épisode après ~0,7 s | La couleur de l'asphalte disparaît dans une des deux zones de passage (la chaussée juste devant le capot, là où passeront les côtés de la voiture) |
+| Sortie de route | Punition à chaque image, puis fin de l'épisode après ~4 s sans revenir sur la route | La couleur de l'asphalte disparaît dans une des deux zones de passage (la chaussée juste devant le capot, là où passeront les côtés de la voiture) |
 | Barrière touchée | Punition plus forte, puis fin de l'épisode (**désactivé pour l'instant**) | Pixels sombres et bruns (le bois) juste à côté de la voiture |
 | Voiture à l'arrêt ~3 s | Fin de l'épisode | Vitesse estimée proche de zéro |
 

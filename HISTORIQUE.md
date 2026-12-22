@@ -51,6 +51,7 @@ Objectifs par priorité :
 | 13 | 20/12/2026 | Test de la mesure de vitesse jusqu'à 190 km/h | **Échec** à 15 img/s ; à 82 img/s, fiable entre 0 et 145 km/h (erreur moyenne 10 km/h) |
 | 14 | 20/12/2026 | Compteur de vitesse par vision en tâche de fond, calibration avec le compteur du jeu | 82 mesures/s ; caméra capot : erreur moyenne 10 km/h en ligne droite, **27 km/h sur la carte à virages** |
 | 15 | 20/12/2026 | Mode « toujours à fond » : l'IA ne commande que la direction et le frein | Plus besoin de mesurer la vitesse pour la récompense ; 27/27 tests |
+| 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s |
 
 ---
 
@@ -516,6 +517,33 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - **L'IA ne freine toujours pas** (frein moyen 0,01–0,03). Cause trouvée : l'exploration du frein est trop faible. Le frein moyen vaut 0,01 et le hasard a un écart-type de 0,08, donc il ne dépasse le seuil de 0,1 que sur environ 13 % des images, et seulement avec des freinages légers (0,1 à 0,25). L'IA n'essaie jamais un vrai freinage avant un virage, donc elle ne peut pas découvrir que ça évite la sortie.
 - Meilleur modèle : mise à jour 85 (récompense 0,82), dans `model_rl.pth` ; une copie de l'IA par mise à jour dans le dossier de la session.
 
+### Étape 16 : bilan du premier RL et préparation d'un nouveau départ
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (observations, décisions), Claude (analyse, code)
+
+**Observations de Nathan pendant l'entraînement :**
+- sorties surtout dans les virages serrés qui suivent une ligne droite ;
+- conduite plus erratique dans les forêts (ombres) ;
+- modèle perdu sur les ponts, rares dans le dataset ;
+- touche R trop rapide, alors que le modèle supervisé sait revenir sur la route.
+
+**Essai du modèle supervisé seul (`main.py`, accélérateur 0,4, fenêtre fixe), par Nathan :** il tourne très bien. La fenêtre de 1280 × 720 ne le gêne donc pas.
+
+**Analyse :**
+- Le délai avant respawn était trop court : dans les 208 clips de récupération, le retour prend 1,9 s en médiane et 2,8 s ou plus pour un clip sur dix, contre 0,7 s (deux côtés dans l'herbe) ou 1,5 s (un côté) accordés à l'IA.
+- R est aussi envoyé sans sortie de route : après chaque mise à jour et après 1 000 images.
+- Le frein de départ (0,01) est au bord de la sigmoïde, où la correction transmise au réseau est environ 25 fois plus faible qu'au milieu : cause probable, en plus de l'exploration trop légère, du frein jamais appris.
+- Ombres : sur la session de test, erreur de 0,039 à 0,041 sur les 25 % d'images les plus sombres, 0,024 à 0,031 sur les moyennes, mais 0,041 aussi sur les plus claires. Pas concluant.
+
+**Décision :** repartir de zéro pour le RL (depuis le modèle supervisé), car une partie de l'apprentissage a été faussée (points gagnés à l'arrêt, règles changées en route). Les anciennes sessions sont gardées. Plan : revoir les zones de vision ; enregistrer des clips (ponts, forêts, virages serrés) et réentraîner le supervisé ; corriger le frein et le choix du meilleur modèle ; figer les règles ; relancer.
+
+**Ce qui a été fait :**
+- **Fin d'épisode après ~4 s hors route** (60 images), avec un ou deux côtés dans l'herbe. La punition par image reste.
+- **`debug_vision.py`** : affichage à droite du jeu, cadre jaune montrant la bande vue par le réseau, touche F8 pour enregistrer une image brute et une image annotée dans `captures_vision/` (hors git).
+- 32/32 tests. Le nouveau délai n'a pas encore été essayé dans le jeu.
+
+**Suite :** Nathan prend des captures (virage serré, forêt, pont, barrières, roues dans l'herbe) et on recale les zones dessus.
+
 ---
 
 ## Où en est le projet
@@ -523,12 +551,12 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** le modèle supervisé (second modèle, `model.pth`) suit la route seul avec un accélérateur fixe.
-- **En cours :** valider le module RL dans le vrai jeu, sur la branche `rl`. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** préparer un nouvel entraînement RL depuis zéro (étape 16), en commençant par revoir les zones de vision, sur la branche `rl`. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot et vérifiée dans le jeu (étape 12) ; détection des barrières désactivée pour l'instant.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.
 - **Prochaines étapes :**
-  1. poursuivre l'entraînement en mode « toujours à fond » (étape 15 : déblocage automatique, pas de points à l'arrêt), en surveillant si l'IA apprend à freiner avant les virages ;
+  1. suivre le plan de l'étape 16 : zones de vision, nouveaux clips et réentraînement du supervisé, correction du frein, puis RL relancé de zéro avec des règles figées ;
   2. monter l'accélérateur maximum (0,6 → 0,8 → 1) quand l'IA s'en sort ;
   3. plus tard : une détection des barrières qui gère tous leurs types (bois, métal, forêt).
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).

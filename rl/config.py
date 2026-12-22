@@ -119,12 +119,13 @@ class RewardConfig:
     barrier_step: float = 2.0
 
     # Fin d'épisode : nombre d'images consécutives avant de déclarer l'événement (anti-bruit).
-    # Sortie de route en deux niveaux (20/12/2026, après des boucles de respawn signalées par Nathan) :
-    # - un seul côté dans l'herbe (une roue) : puni à chaque image, fin seulement après ~1,5 s, pour
-    #   laisser l'IA se rattraper (le modèle supervisé sait revenir sur la route) ;
-    # - les deux côtés dans l'herbe (vraie sortie) : fin après ~0,7 s.
-    offroad_max_frames: int = 22  # ~1,5 s avec un côté hors route
-    offroad_both_max_frames: int = 10  # ~0,7 s avec les deux côtés hors route
+    # Sortie de route : punie à chaque image, mais fin (touche R) seulement après ~4 s sans revenir
+    # (22/12/2026, décision de Nathan). Dans les 208 clips de récupération, le retour prend 1,9 s en
+    # médiane et 2,8 s ou plus pour un clip sur dix : les anciens délais (1,5 s avec un côté dans
+    # l'herbe, 0,7 s avec les deux) coupaient l'épisode avant que l'IA ait pu se rattraper.
+    # Les deux délais restent séparés pour pouvoir les régler chacun de leur côté.
+    offroad_max_frames: int = 60  # ~4 s avec un côté hors route
+    offroad_both_max_frames: int = 60  # ~4 s avec les deux côtés hors route
     offroad_both_ratio: float = 0.5  # Côté « hors route » sous cette part de route (= VisionConfig.offroad_ratio)
     # Après un respawn, la voiture est posée sur la voie de gauche : 2 s sans fin d'épisode pour sortie de
     # route, le temps qu'elle retrouve sa place (les punitions par image restent)

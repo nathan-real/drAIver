@@ -57,7 +57,7 @@
   RewardTracker.step(vision, brake) : brake fourni -> parts road = road_weight(1.0)*road_factor si sur route,
   brake = -brake_weight(2.0)*frein ; pas de speed/slow ; off_road/barrier/terminal et "stuck" inchangés.
   train_rl.py --mode frein|vitesse --max-throttle ; play_rl.py --max-throttle. Journal : colonne mean_brake.
-  Ensuite : sortie de route en 2 niveaux (offroad_max_frames 22 un côté, offroad_both_max_frames 10 les deux),
+  Ensuite : sortie de route en 2 niveaux (60 images = ~4 s, un côté ou les deux, depuis le 22/12),
   respawn_grace_frames 30, anti-boucle (EnvConfig.loop_*), brake_weight 0.5, actor_lr 1e-4, critic_warmup 10,
   freinages d'exploration tenus (trainer.ExplorationNoise, brake_noise_hold_frames 8), keep_awake,
   fenêtre de suivi rl/dashboard.py (Dashboard.update ; collect/train(monitor=) ; --sans-suivi).
@@ -161,7 +161,7 @@ Par image :
                et si hors grâce ET speed < slow_speed(0.25) : parts.slow = -slow_weight(0.5)*(0.25-speed)/0.25
   si barrier_contact : parts.barrier = -barrier_step(2.0)
 Fin d'épisode (compteurs d'images CONSÉCUTIVES, anti-bruit) :
-  off_road_run >= 10  -> reason "off_road", terminal -10
+  off_road_run >= 60  -> reason "off_road", terminal -10
   barrier_run  >= 3   -> reason "barrier",  terminal -15
   stopped_run  >= 45 (speed<0.03, hors grâce) -> reason "stuck", terminal -5
   Ordre de priorité : off_road > barrier > stuck. grace_frames=20 : pas de malus lenteur ni de "stuck" après respawn.

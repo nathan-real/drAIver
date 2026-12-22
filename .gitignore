@@ -14,3 +14,6 @@ dataset.zip
 
 # Apprentissage par renforcement : journaux et sauvegardes de sessions
 rl_runs/
+
+# Captures prises avec F8 dans debug_vision.py
+captures_vision/

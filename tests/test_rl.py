@@ -299,11 +299,12 @@ def test_reward_episode_endings():
     result = tracker.step(fake_vision(**one_wheel))
     assert result.terminated and result.reason == "off_road" and result.parts["terminal"] == -config.offroad_end
 
-    after_grace()  # Les deux côtés dans l'herbe : fin plus rapide
+    after_grace()  # Les deux côtés dans l'herbe : fin après offroad_both_max_frames images
     for _ in range(config.offroad_both_max_frames - 1):
         assert not tracker.step(fake_vision(**both)).terminated
     assert tracker.step(fake_vision(**both)).reason == "off_road"
-    assert config.offroad_both_max_frames < config.offroad_max_frames
+    # Au moins 3 s pour revenir : 9 clips de récupération sur 10 durent moins de 2,8 s
+    assert min(config.offroad_both_max_frames, config.offroad_max_frames) >= 45
 
     after_grace()  # Un événement isolé ne termine pas l'épisode
     tracker.step(fake_vision(**both))

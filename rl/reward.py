@@ -33,7 +33,7 @@ class RewardTracker:
 
     Les événements (hors route, barrière, arrêt) doivent durer plusieurs images d'affilée
     avant de terminer l'épisode : cela évite qu'une erreur de détection isolée coûte cher.
-    Hors route : ~1,5 s avec une roue dans l'herbe, ~0,7 s avec les deux côtés, et jamais pendant
+    Hors route : ~4 s sans revenir (un côté ou les deux dans l'herbe), et jamais pendant
     les 2 premières secondes après un respawn.
     """
 
