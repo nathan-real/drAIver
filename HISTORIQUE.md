@@ -776,6 +776,10 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 - Un seul essai. Les vitesses en km/h viennent de l'estimation à l'image, pas du compteur.
 - **Suite :** remonter les vitesses visées par petits pas (85 / 65, puis 90 / 70) jusqu'à trouver la limite.
 
+**Troisième essai, 90 / 70 km/h (Nathan, 5,9 min) : 1 sortie**, à 77 km/h de moyenne (75 dans les virages serrés). Dans un virage à gauche pris à ~70 km/h, la direction passe de −0,70 à +0,69 en moins d'une seconde, alors que l'annonce restait à gauche juste avant : `model.pth` a lâché le virage, comme l'a vu Nathan. La vitesse n'est pas la cause évidente. L'estimation monte à 98 km/h juste après, au moment de la sortie : même genre de pic que dans l'essai à 9 sorties.
+
+**Orientation du projet (Nathan) :** rapport à rendre fin janvier 2027. Priorité à un RL qui apprend la vitesse, avec pour but de battre le temps de Nathan sur la même portion. Les autres cartes, la météo et l'heure viendront après.
+
 ---
 
 ## Où en est le projet
