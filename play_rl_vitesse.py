@@ -22,6 +22,7 @@ from rl.speed_trainer import NoControl, Stopped, drive, summarize
 from train_rl_vitesse import BEST_MODEL, countdown
 
 KEY_F9 = 0x78
+ROUTE = "6a461b66"  # Graine (seed) de la route des mesures sur 6,5 km : la même pour Nathan, la règle et le RL
 
 
 class PlayControl:
@@ -48,6 +49,7 @@ def main():
     parser.add_argument("--model", default=BEST_MODEL)
     parser.add_argument("--rule", action="store_true", help="La règle seule, pour comparer")
     parser.add_argument("--km", type=float, default=0, help="S'arrêter après cette distance (0 : ne pas s'arrêter)")
+    parser.add_argument("--route", default=ROUTE, help=f"Graine de la route choisie dans le jeu, notée dans le journal ({ROUTE})")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     args = parser.parse_args()
@@ -83,6 +85,7 @@ def main():
         world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu"), PlayControl()
         countdown()
 
+    print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")
     env = SpeedEnv(world, config)
     env.monitor = monitor
     os.makedirs("journaux", exist_ok=True)
@@ -90,7 +93,7 @@ def main():
     infos, km, started = [], 0.0, world.clock()
     with open(path, "w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "reason", "f9"])
+        writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "reason", "f9", "route"])
         try:
             for item in drive(env, choose, 10**9, control, print):
                 if item is None:
@@ -101,7 +104,7 @@ def main():
                 writer.writerow([round(world.clock() - started, 2), round(km, 3), round(info["kmh"], 1),
                                  round(info["target"], 1), round(info["offset"], 1), round(info["steering"], 3),
                                  round(info["ahead"], 3), round(info["brake"], 2), info["exits"], info["reason"],
-                                 getattr(control, "seen", 0)])
+                                 getattr(control, "seen", 0), args.route])
                 if info["exits"]:
                     print(f"Sortie détectée à {km:.2f} km ({info['kmh']:.0f} km/h)")
                 if len(infos) % 10 == 0:
@@ -118,7 +121,7 @@ def main():
     if infos:
         total = summarize(infos)
         clock = world.clock() - started
-        print(f"\n{name} : {km:.2f} km en {int(clock // 60)} min {clock % 60:02.0f} s (respawns compris) | "
+        print(f"\n{name}, route {args.route} : {km:.2f} km en {int(clock // 60)} min {clock % 60:02.0f} s (respawns compris) | "
               f"{total['kmh']:.0f} km/h de moyenne | {total['exits']} sorties détectées, "
               f"{getattr(control, 'seen', 0)} signalées avec F9 | {total['respawns']} respawns")
         print(f"Journal : {path}")

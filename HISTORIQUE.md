@@ -56,6 +56,7 @@ Objectifs par priorité :
 | 18 | 22/12/2026 | Longue session de RL (100 mises à jour) avec le frein « fort ou rien » | **Échec** : l'IA a désappris le frein, sort plus souvent, et la direction s'est un peu abîmée |
 | 19 | 22/12/2026 | Vitesse estimée à l'image, et vitesse visée selon le virage | **Aucune sortie en 5,6 min** avec `--target-speed` ; vitesse estimée à 3 km/h près |
 | 20 | 22/12/2026 | RL de vitesse, volant bloqué | Codé ; bat la règle dans un petit monde simulé ; tourne dans le jeu, longue session à faire. **Temps à battre sur 6,5 km : règle 5 min 41, Nathan 3 min 20** |
+| 21 | 23/12/2026 | Rangement du dépôt | Anciens modèles et premier RL déplacés dans `archives/`, rien n'est supprimé |
 
 ---
 
@@ -809,7 +810,7 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 - L'IA va plus vite que la règle, mais **pas sans aucune sortie** : avec cette récompense, elle accepte d'en faire quelques-unes si elle gagne assez de vitesse.
 - Ce monde est inventé : il prouve que le programme apprend, pas que le RL battra la règle dans Slow Roads.
 
-**Premiers essais dans le jeu (nuit du 22 au 23/12/2026), sur 6,5 km :**
+**Premiers essais dans le jeu (nuit du 22 au 23/12/2026), sur 6,5 km, route de graine (seed) `6a461b66` :**
 
 | Qui conduit | Temps | Moyenne | Sorties |
 |---|---|---|---|
@@ -821,6 +822,18 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 - Ajout d'une fenêtre de suivi en direct (`rl/speed_dashboard.py`).
 
 **Décision / suite :** longue session de 160 mises à jour, puis comparaison avec la règle seule et avec Nathan sur les mêmes 6,5 km.
+
+---
+
+### Étape 21 : rangement du dépôt
+
+**Date :** 23/12/2026 · **Auteur :** Nathan (avec Claude Code)
+
+**Ce qui a été fait :** ce qui ne sert plus à conduire est déplacé dans `archives/`, avec un `LISEZMOI.md` qui explique chaque élément : `simulation.py`, `model_v1.pth`, `model_v2.pth`, leurs courbes, `model_rl.pth`, et le premier RL (`train_rl.py`, `play_rl.py`, `RECAP_RL.txt`). Les étapes précédentes citent ces fichiers à leur ancienne place, à la racine.
+
+**Pourquoi :** alléger la racine sans perdre ce qui servira au rapport.
+
+**Décision / suite :** rien n'est supprimé. Les modules du premier RL restent dans `rl/`, car le RL de vitesse en réutilise une grande partie. La graine de la route de mesure est maintenant notée dans les journaux de `play_rl_vitesse.py`.
 
 ---
 

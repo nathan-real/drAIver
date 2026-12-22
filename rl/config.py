@@ -217,5 +217,5 @@ class PPOConfig:
 # Fichiers
 CALIBRATION_PATH = "rl_calibration.json"
 BC_MODEL_PATH = "model.pth"  # Modèle supervisé de départ
-RL_MODEL_PATH = "model_rl.pth"  # Meilleur modèle RL
+RL_MODEL_PATH = "archives/modeles/model_rl.pth"  # Meilleur modèle du premier RL (archivé)
 RUNS_DIR = "rl_runs"  # Journaux et sauvegardes d'entraînement

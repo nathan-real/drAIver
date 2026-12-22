@@ -47,7 +47,7 @@ def main():
     if args.resume:
         checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
         if checkpoint.get("kind") != "vitesse":
-            raise SystemExit("Cette session n'est pas un RL de vitesse (ancien RL : train_rl.py).")
+            raise SystemExit("Cette session n'est pas un RL de vitesse (ancien RL : archives/premier_rl/train_rl.py).")
         config = SpeedConfig(**checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
         print(f"Reprise à la mise à jour {checkpoint['update']}")
 

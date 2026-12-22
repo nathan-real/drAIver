@@ -1,0 +1,21 @@
+# Archives
+
+Ce qui ne sert plus à faire conduire la voiture, gardé pour le rapport et pour comprendre le projet. Le récit complet est dans [HISTORIQUE.md](../HISTORIQUE.md).
+
+| Élément | Ce que c'est | Pourquoi il est ici | Étape |
+|---|---|---|---|
+| `simulation.py` | Premier test de la manette virtuelle, avec de faux mouvements | Remplacé par `main.py` | 2 |
+| `modeles/model_v1.pth`, `loss_v1.png` | Premier modèle supervisé | Remplacé | 4 |
+| `modeles/model_v2.pth`, `loss_v2.png` | Deuxième modèle supervisé, avant les clips de forêt | Remplacé par `model.pth` | 6 |
+| `modeles/model_rl.pth` | Meilleur modèle du premier RL | Pas un progrès sur le modèle supervisé | 18 |
+| `premier_rl/train_rl.py`, `play_rl.py` | Premier RL : direction et frein appris ensemble | Échec, remplacé par `train_rl_vitesse.py` | 8 à 18 |
+| `premier_rl/RECAP_RL.txt` | Description technique de ce premier RL | Ne décrit pas le RL de vitesse | 8 à 18 |
+
+Ces programmes marchent encore. Ils se lancent depuis la racine du projet :
+
+```
+uv run python archives/premier_rl/play_rl.py
+uv run python main.py --model archives/modeles/model_v2.pth
+```
+
+Les modules du premier RL restent dans `rl/`, car le RL de vitesse en réutilise une grande partie (voir `rl/__init__.py`).

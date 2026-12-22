@@ -9,19 +9,26 @@ apprend où freiner ; elle gagne des points sur la route et en perd quand elle f
 L'accélérateur maximum commence à 0,6 : montez-le (--max-throttle 0.8, puis 1) avec --resume
 quand l'IA s'en sort. Ancien mode : --mode vitesse (récompense = vitesse mesurée par vision).
 
-AVANT DE LANCER (voir RECAP_RL.txt) :
+AVANT DE LANCER (voir archives/premier_rl/RECAP_RL.txt) :
   1. uv run python debug_vision.py     -> vérifier que route / vitesse sont bien détectées
   2. uv run python calibrate.py        -> écrit rl_calibration.json
   3. Respawn : touche R du clavier (réglage par défaut). Le jeu doit avoir la main.
 
-  uv run python train_rl.py                                  # nouvel entraînement
-  uv run python train_rl.py --resume rl_runs/<session>/latest.pt
-  uv run python train_rl.py --resume rl_runs/<session>/latest.pt --max-throttle 0.8
-  uv run python train_rl.py --sim --updates 3                # essai sans le jeu (simulateur)
+  uv run python archives/premier_rl/train_rl.py                                  # nouvel entraînement
+  uv run python archives/premier_rl/train_rl.py --resume rl_runs/<session>/latest.pt
+  uv run python archives/premier_rl/train_rl.py --resume rl_runs/<session>/latest.pt --max-throttle 0.8
+  uv run python archives/premier_rl/train_rl.py --sim --updates 3                # essai sans le jeu (simulateur)
 
 Pendant l'entraînement : Entrée = pause / reprise, Échap ou Ctrl+C = arrêt propre.
 Le meilleur modèle est sauvegardé dans model_rl.pth ; journaux et courbes dans rl_runs/.
 """
+
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+os.chdir(ROOT)  # Archivé : le programme travaille toujours depuis la racine du projet
 
 import argparse
 import dataclasses

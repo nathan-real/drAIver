@@ -1,7 +1,7 @@
 """Fait conduire le modèle appris par renforcement dans le vrai jeu (équivalent de main.py).
 
-  uv run python play_rl.py                       # utilise model_rl.pth
-  uv run python play_rl.py --model autre.pth
+  uv run python archives/premier_rl/play_rl.py                       # utilise model_rl.pth
+  uv run python archives/premier_rl/play_rl.py --model autre.pth
 
 Contrairement à main.py, le modèle commande aussi les pédales et utilise les images
 précédentes pour percevoir la vitesse. En mode « toujours à fond », il commande le frein et
@@ -11,6 +11,13 @@ donnée par le modèle, comme à l'entraînement, et chaque freinage est tenu ~0
 
 Flèches : conduite manuelle (comme main.py). Entrée : IA activée / désactivée. Ctrl+C : quitter.
 """
+
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+os.chdir(ROOT)  # Archivé : le programme travaille toujours depuis la racine du projet
 
 import argparse
 import dataclasses

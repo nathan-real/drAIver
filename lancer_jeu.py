@@ -1,6 +1,6 @@
 """Lance Slow Roads (Steam) et place sa fenêtre : zone de jeu de 1280 × 720, toujours au même endroit.
 
-À lancer avant recorder.py, main.py, debug_vision.py, calibrate.py ou train_rl.py :
+À lancer avant recorder.py, main.py, debug_vision.py, calibrate.py ou train_rl_vitesse.py :
     uv run python lancer_jeu.py
 
 - Si le jeu n'est pas ouvert, il est lancé par Steam (comme le bouton « Jouer ») ;

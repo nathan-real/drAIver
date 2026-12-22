@@ -430,36 +430,62 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 
 ## 10. Les fichiers du projet
 
+**Conduire**
+
+| Fichier | Rôle |
+|---|---|
+| `main.py` | **Conduite par l'IA** : capture l'écran, prédit la direction et commande la manette virtuelle. Contient aussi le mode manuel aux flèches |
+| `regle_vitesse.py` | Règle de vitesse simple, sans apprentissage, utilisée par `main.py --speed-rule` |
+| `vitesse_visee.py` | Règle de `main.py --target-speed` : vitesse à viser selon le virage, et pédales pour la tenir |
+| `vitesse_image.py` | Le modèle de vitesse, et la capture en continu qui l'alimente pendant la conduite |
+| `model.py` | **Architecture** du réseau de neurones |
+| `processing.py` | **Préparation des images** (crop, YUV, normalisation), commune à l'entraînement et à la conduite |
+| `fenetre_jeu.py`, `lancer_jeu.py` | Fenêtre du jeu : la placer en 1280 × 720, la capturer, savoir si elle est recouverte |
+
+**Enregistrer des données**
+
+| Fichier | Rôle |
+|---|---|
+| `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
+| `enregistrer_vitesse.py` | Enregistre la route (~80 images/s, en gris) et la vitesse du compteur du jeu dans `dataset/vitesse/`, pour entraîner plus tard un modèle qui estime la vitesse à l'image |
+| `compteur_jeu.py` | Lit le compteur du jeu (touche U). Seulement pour l'enregistrement, jamais pendant la conduite |
+| `test.py` | Affiche les valeurs de la manette PS4, pour vérifier qu'elle est bien lue |
+
+**Entraîner les modèles supervisés**
+
+| Fichier | Rôle |
+|---|---|
+| `train.py` | **Entraînement** du modèle |
+| `train_virage.py` | Entraîne `model_virage.pth`, qui annonce les virages pour `main.py --speed-rule --anticipate` |
+| `train_vitesse.py` | Entraîne `model_vitesse.pth` avec les sessions de `dataset/vitesse/` |
+
+**Apprentissage par renforcement**
+
 | Fichier | Rôle |
 |---|---|
 | `rl/` | **Apprentissage par renforcement** : vision (route, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
-| `train_rl.py` | **Entraînement par renforcement** à partir de `model.pth` |
-| `play_rl.py` | **Conduite par le modèle RL** (équivalent de `main.py`, avec accélérateur et frein) |
-| `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant `train_rl.py` |
-| `debug_vision.py` | **Affiche ce que la vision détecte** (route, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
-| `tests/test_rl.py` | **Tests** du module RL, sans avoir besoin du jeu |
-| `HISTORIQUE.md` | **Historique du projet** étape par étape, à compléter à chaque étape importante |
-| `RECAP_RL.txt` | **Récapitulatif technique** de tout ce qui a été ajouté pour le RL, écrit pour être lu par une IA |
-| `model_rl.pth` | **Modèle RL** (créé par `train_rl.py`) |
-| `main.py` | **Conduite par l'IA** : capture l'écran, prédit la direction et commande la manette virtuelle. Contient aussi le mode manuel aux flèches |
-| `regle_vitesse.py` | Règle de vitesse simple, sans apprentissage, utilisée par `main.py --speed-rule` |
-| `train_virage.py` | Entraîne `model_virage.pth`, qui annonce les virages pour `main.py --speed-rule --anticipate` |
-| `enregistrer_vitesse.py` | Enregistre la route (~80 images/s, en gris) et la vitesse du compteur du jeu dans `dataset/vitesse/`, pour entraîner plus tard un modèle qui estime la vitesse à l'image |
-| `compteur_jeu.py` | Lit le compteur du jeu (touche U). Seulement pour l'enregistrement, jamais pendant la conduite |
-| `train_vitesse.py` | Entraîne `model_vitesse.pth` avec les sessions de `dataset/vitesse/` |
-| `vitesse_image.py` | Le modèle de vitesse, et la capture en continu qui l'alimente pendant la conduite |
-| `vitesse_visee.py` | Règle de `main.py --target-speed` : vitesse à viser selon le virage, et pédales pour la tenir |
 | `train_rl_vitesse.py`, `play_rl_vitesse.py` | RL de vitesse, volant bloqué : entraînement, puis conduite et mesure (`rl/speed_*.py`) |
-| `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
-| `train.py` | **Entraînement** du modèle |
-| `model.py` | **Architecture** du réseau de neurones |
-| `processing.py` | **Préparation des images** (crop, YUV, normalisation), commune à l'entraînement et à la conduite |
-| `model.pth` | **Modèle entraîné** : les paramètres appris (`model_v1.pth`, `model_v2.pth` : les versions précédentes) |
+| `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant le RL |
+| `debug_vision.py` | **Affiche ce que la vision détecte** (route, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
+
+**Modèles et réglages**
+
+| Fichier | Rôle |
+|---|---|
+| `model.pth` | **Modèle entraîné** : les paramètres appris (versions précédentes : `archives/modeles/`) |
 | `loss.png` | **Courbe d'apprentissage** du dernier entraînement |
-| `test.py` | Affiche les valeurs de la manette PS4, pour vérifier qu'elle est bien lue |
-| `simulation.py` | Premier test de la manette virtuelle, qui envoie de faux mouvements au jeu |
 | `settings/` | Captures des réglages du jeu utilisés |
 | `pyproject.toml` / `uv.lock` | Liste des dépendances et versions exactes, utilisées par `uv sync` |
+| `model_virage.pth`, `model_vitesse.pth` | Modèles qui annoncent les virages et estiment la vitesse |
+| `model_rl_vitesse.pth` | Meilleur modèle du RL de vitesse (créé par `train_rl_vitesse.py`) |
+
+**Documentation, tests et archives**
+
+| Fichier | Rôle |
+|---|---|
+| `HISTORIQUE.md` | **Historique du projet** étape par étape, à compléter à chaque étape importante |
+| `tests/` | **Tests**, sans avoir besoin du jeu |
+| `archives/` | **Anciennes versions** gardées pour le rapport : premiers modèles, premier RL (voir `archives/LISEZMOI.md`) |
 
 Comment les fichiers s'emboîtent :
 
@@ -497,7 +523,7 @@ model.py ───────┼──► train.py ──► model.pth, loss.pn
 
 ## 12. L'apprentissage par renforcement
 
-> **État :** le code est écrit et testé sur un simulateur et sur la capture de référence de `settings/`. Il n'a **pas encore été essayé dans le vrai jeu**. Le détail technique complet est dans `RECAP_RL.txt`.
+> **État :** deux RL ont été faits. Le **premier** (direction et frein, décrit d'abord ci-dessous) a échoué : ses programmes sont dans `archives/premier_rl/`. L'**actuel** apprend seulement la vitesse : voir [RL de vitesse, volant bloqué](#rl-de-vitesse-volant-bloqué).
 
 ### Le principe
 
@@ -545,8 +571,8 @@ Après une sortie de route, la voiture est **replacée automatiquement** avec la
 uv run python lancer_jeu.py       # 0. Ouvrir le jeu dans la fenêtre fixe 1280 × 720, puis cliquer dessus
 uv run python debug_vision.py     # 1. Vérifier ce que la vision détecte (q pour quitter)
 uv run python calibrate.py        # 2. Mesurer la route et l'échelle de vitesse (compteur du jeu affiché avec U) -> rl_calibration.json
-uv run python train_rl.py         # 3. Entraîner (Entrée = pause, Échap = arrêt)
-uv run python play_rl.py          # 4. Faire conduire le modèle appris (model_rl.pth)
+uv run python archives/premier_rl/train_rl.py  # 3. Entraîner (Entrée = pause, Échap = arrêt)
+uv run python archives/premier_rl/play_rl.py   # 4. Faire conduire le modèle appris (model_rl.pth)
 uv run python tests/test_rl.py    # Tests, sans le jeu
 ```
 
@@ -569,6 +595,8 @@ uv run python play_rl_vitesse.py --km 6.5 --rule                        # la rè
 ```
 
 Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix de l'IA, vitesse, sorties. `--sans-suivi` la retire.
+
+**Route des mesures :** les temps sur 6,5 km se font sur la route de graine (seed) **`6a461b66`**, la même pour Nathan, la règle et le RL. La graine est notée dans chaque journal de `play_rl_vitesse.py`.
 
 ### Ce qui reste à valider dans le vrai jeu
 
