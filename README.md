@@ -443,6 +443,8 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `main.py` | **Conduite par l'IA** : capture l'écran, prédit la direction et commande la manette virtuelle. Contient aussi le mode manuel aux flèches |
 | `regle_vitesse.py` | Règle de vitesse simple, sans apprentissage, utilisée par `main.py --speed-rule` |
 | `train_virage.py` | Entraîne `model_virage.pth`, qui annonce les virages pour `main.py --speed-rule --anticipate` |
+| `enregistrer_vitesse.py` | Enregistre la route (~80 images/s, en gris) et la vitesse du compteur du jeu dans `dataset/vitesse/`, pour entraîner plus tard un modèle qui estime la vitesse à l'image |
+| `compteur_jeu.py` | Lit le compteur du jeu (touche U). Seulement pour l'enregistrement, jamais pendant la conduite |
 | `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
 | `train.py` | **Entraînement** du modèle |
 | `model.py` | **Architecture** du réseau de neurones |

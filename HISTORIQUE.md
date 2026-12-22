@@ -54,6 +54,7 @@ Objectifs par priorité :
 | 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s ; vision et frein du RL corrigés |
 | 17 | 22/12/2026 | Troisième modèle supervisé, avec des clips de forêt | **Meilleur dans le jeu** ; erreur en forêt réduite de 36 % |
 | 18 | 22/12/2026 | Longue session de RL (100 mises à jour) avec le frein « fort ou rien » | **Échec** : l'IA a désappris le frein, sort plus souvent, et la direction s'est un peu abîmée |
+| 19 | 22/12/2026 | Enregistreur de vitesse, pour entraîner un modèle qui l'estime à l'image | Lecteur du compteur et enregistreur prêts ; enregistrements à faire |
 
 ---
 
@@ -714,6 +715,24 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 **Essai de `--anticipate` dans le jeu (Nathan, 5 min) : 2 sorties**, autant que sans, mais la voiture passe une descente où elle sortait dans tous les autres essais. En revanche, elle s'est arrêtée dans un virage en montée, car elle freinait trop (non compté comme une sortie).
 
 **Relance ajoutée à la règle :** si l'image ne change presque plus pendant 1 s (écart moyen sous 4 sur 255), la voiture accélère à 0,6 sans freiner pendant 2 s. En roulant, l'écart n'est jamais descendu sous 8 dans nos enregistrements ; une image fixe légèrement bruitée donne 1,3. Aucun enregistrement ne montre une vraie voiture arrêtée : à vérifier dans le jeu. La relance répare l'arrêt, elle n'empêche pas de trop ralentir en montée.
+
+**Relance vérifiée dans le jeu par Nathan : elle marche.**
+
+### Étape 19 : préparer un modèle qui estime la vitesse à l'image
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (décision), Claude (code)
+
+**Pourquoi :** la règle de vitesse ne connaît ni la pente ni la vitesse. Elle freine donc trop en montée, et parfois pas assez en descente.
+
+**Ce qui a été fait :** `enregistrer_vitesse.py` enregistre la route à ~80 images/s (en gris, bande de 320 × 52 pixels, au-dessus du compteur) et la vitesse affichée par le jeu, lue 15 fois par seconde par `compteur_jeu.py`. Le compteur ne sert que de réponse pendant l'enregistrement : conforme à la décision de l'étape 13, la vitesse viendra de l'image pendant la conduite.
+
+**Pourquoi un modèle appris, alors que le défilement du sol a échoué (étape 14) :** le calcul du défilement supposait un sol plat et se trompait avec le relief, les haies et les virages. Un modèle entraîné avec la bonne réponse peut apprendre à en tenir compte. Ce n'est pas garanti.
+
+**Résultat :** lecteur testé sur les images du compteur gardées le 20/12 (0 à 184 km/h) : 78 lectures sur 78 justes, vérifiées à l'œil sur une première version ; la version finale refuse en plus environ 5 % des images quand elle hésite. 5 tests. Enregistreur essayé avec un jeu et une manette simulés seulement.
+
+**Repère à battre :** sur la carte à virages, répondre toujours la moyenne donnait 14 km/h d'erreur, et la meilleure mesure par défilement 18 km/h (étape 14).
+
+**Suite :** Nathan enregistre 15 à 20 min, puis entraînement et test sur des sessions jamais vues.
 
 ---
 
