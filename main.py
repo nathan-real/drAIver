@@ -8,6 +8,7 @@ import vgamepad as vg
 from fenetre_jeu import CaptureJeu
 from model import SteeringNet
 from processing import process_frame
+from regle_vitesse import SpeedRule
 
 MODEL_PATH = "model.pth"
 THROTTLE = 0.4  # Accélérateur fixe : à baisser si la voiture rate les virages
@@ -15,7 +16,10 @@ THROTTLE = 0.4  # Accélérateur fixe : à baisser si la voiture rate les virage
 # Autre modèle à essayer : uv run python main.py --model model_foret.pth
 parser = argparse.ArgumentParser(description="Fait conduire le modèle supervisé dans le jeu.")
 parser.add_argument("--model", default=MODEL_PATH, help="Fichier du modèle (défaut : model.pth)")
+parser.add_argument("--speed-rule", action="store_true",
+                    help="Vitesse variable : plus vite en ligne droite, ralentit et freine en virage (regle_vitesse.py)")
 args = parser.parse_args()
+speed_rule = SpeedRule() if args.speed_rule else None
 
 # Chargement du modèle entraîné
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -80,17 +84,24 @@ def ai_commands():
     # Passage au format attendu par le modèle : (lot, C, H, L)
     image_tensor = torch.from_numpy(img_processed).permute(2, 0, 1).unsqueeze(0)
 
-    # Le modèle prédit la direction, l'accélérateur reste fixe
+    # Le modèle prédit la direction ; l'accélérateur reste fixe, sauf avec --speed-rule
     with torch.no_grad():
         steering = model(image_tensor.to(device)).item()
 
-    return steering, THROTTLE, 0.0
+    if speed_rule is None:
+        return steering, THROTTLE, 0.0
+    was_armed = speed_rule.armed
+    throttle, brake = speed_rule.pedals(steering)
+    if was_armed and not speed_rule.armed:
+        print(f"Brake (steering {steering:+.2f})")
+    return steering, throttle, brake
 
 
 ai_enabled = False
 enter_was_pressed = False
 
 print(f"Model: {args.model}")
+print("Speed: rule (regle_vitesse.py)" if speed_rule else f"Speed: fixed throttle {THROTTLE}")
 print("Arrows: gas, brake, steering. Enter: AI on/off. Ctrl+C: quit.")
 
 try:
@@ -101,6 +112,8 @@ try:
         enter_pressed = is_pressed(KEY_ENTER)
         if enter_pressed and not enter_was_pressed:
             ai_enabled = not ai_enabled
+            if speed_rule:
+                speed_rule.reset()
             print("AI on" if ai_enabled else "AI off (arrows)")
         enter_was_pressed = enter_pressed
 

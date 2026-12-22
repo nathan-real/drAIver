@@ -1,0 +1,49 @@
+"""Tests de la règle de vitesse. Lancer : uv run python tests/test_regle_vitesse.py"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import regle_vitesse as r  # noqa: E402
+
+
+def drive(rule, steering, frames):
+    return [rule.pedals(steering) for _ in range(frames)]
+
+
+def test_throttle_drops_in_turns():
+    straight = drive(r.SpeedRule(), 0.0, 10)[-1]
+    medium = drive(r.SpeedRule(), 0.3, 10)[-1]
+    sharp = drive(r.SpeedRule(), -0.6, 10)[-1]  # Même effet à gauche qu'à droite
+    assert straight == (r.THROTTLE_STRAIGHT, 0.0)
+    assert r.THROTTLE_TURN < medium[0] < r.THROTTLE_STRAIGHT and medium[1] == 0.0
+    assert abs(sharp[0] - r.THROTTLE_TURN) < 1e-9 and sharp[1] == 0.0
+
+
+def test_one_brake_per_turn():
+    rule = r.SpeedRule()
+    brakes = [b for _, b in drive(rule, 0.9, 100)]
+    assert brakes.count(r.BRAKE_FORCE) == r.BRAKE_FRAMES  # Un seul coup de frein, même dans un long virage
+    drive(rule, 0.0, 10)
+    assert any(b > 0 for _, b in drive(rule, -0.9, 10))  # Nouveau virage : nouveau freinage
+
+
+def test_single_odd_prediction_does_not_brake():
+    rule = r.SpeedRule()
+    drive(rule, 0.0, 10)
+    assert all(b == 0 for _, b in drive(rule, 1.0, 1) + drive(rule, 0.0, 10))
+
+
+def test_never_gas_and_brake_together():
+    rule = r.SpeedRule()
+    for i in range(300):
+        gas, brake = rule.pedals(((i * 37) % 200 - 100) / 100 if i % 60 < 30 else 0.9)
+        assert 0 <= gas <= 1 and 0 <= brake <= 1 and not (gas > 0 and brake > 0)
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("OK", name)
