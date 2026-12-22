@@ -27,7 +27,9 @@ SMOOTHING_FRAMES = 3  # Moyenne sur 0,2 s : une seule prédiction bizarre ne doi
 
 
 class SpeedRule:
-    def __init__(self):
+    def __init__(self, use_brake=True):
+        # use_brake=False : même accélérateur, sans les coups de frein, pour mesurer l'effet du frein seul
+        self.use_brake = use_brake
         self.reset()
 
     def reset(self):
@@ -45,7 +47,7 @@ class SpeedRule:
             self.armed = True
         elif turn > STEER_BRAKE and self.armed:
             self.armed = False
-            self.brake_left = BRAKE_FRAMES
+            self.brake_left = BRAKE_FRAMES if self.use_brake else 0
 
         if self.brake_left > 0:
             self.brake_left -= 1

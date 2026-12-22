@@ -35,6 +35,14 @@ def test_single_odd_prediction_does_not_brake():
     assert all(b == 0 for _, b in drive(rule, 1.0, 1) + drive(rule, 0.0, 10))
 
 
+def test_no_brake_option_keeps_the_same_throttle():
+    with_brake, without = r.SpeedRule(), r.SpeedRule(use_brake=False)
+    for steering in [0.0] * 5 + [0.3] * 5 + [0.9] * 20 + [0.0] * 10:
+        a, b = with_brake.pedals(steering), without.pedals(steering)
+        assert b[1] == 0.0
+        assert a == b or a[1] > 0  # Seule différence : pendant le coup de frein
+
+
 def test_never_gas_and_brake_together():
     rule = r.SpeedRule()
     for i in range(300):

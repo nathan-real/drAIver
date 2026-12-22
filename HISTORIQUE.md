@@ -667,7 +667,7 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - `model_rl.pth` est la version de la mise à jour 15 : presque le modèle supervisé, avec des freinages au hasard. Ce n'est pas un progrès dû au RL.
 - Le mini-jeu de l'étape 16 était trop facile (virage annoncé par un signal évident) : sa réussite ne prédisait pas celle du vrai jeu.
 
-**Décision / suite (avec Nathan) :** ne pas prolonger cette session. Essayer d'abord une règle de vitesse sans apprentissage : `main.py --speed-rule` (`regle_vitesse.py`). Accélérateur à 0,6 en ligne droite, qui baisse jusqu'à 0,3 quand le modèle braque, et un seul coup de frein (0,9 pendant ~0,3 s) par virage serré. Limite : elle réagit au virage, elle ne l'anticipe pas. Pas encore essayée dans le jeu. Elle servira de référence à battre pour un RL plus simple (direction bloquée, vitesse seule à apprendre).
+**Décision / suite (avec Nathan) :** ne pas prolonger cette session. Essayer d'abord une règle de vitesse sans apprentissage : `main.py --speed-rule` (`regle_vitesse.py`). Accélérateur à 0,6 en ligne droite, qui baisse jusqu'à 0,3 quand le modèle braque, et un seul coup de frein (0,9 pendant ~0,3 s) par virage serré. Limite : elle réagit au virage, elle ne l'anticipe pas. Premier essai dans le jeu (Nathan, 5 min) : 28 coups de frein et 11 sorties. Reste à comparer, sur la même route, avec la même règle sans frein (`--speed-rule --no-brake`, remarque de Nathan : ne changer qu'une chose à la fois) et avec l'accélérateur fixe à 0,4. Elle servira de référence à battre pour un RL plus simple (direction bloquée, vitesse seule à apprendre).
 
 ---
 

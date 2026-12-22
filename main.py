@@ -18,8 +18,12 @@ parser = argparse.ArgumentParser(description="Fait conduire le modèle supervis�
 parser.add_argument("--model", default=MODEL_PATH, help="Fichier du modèle (défaut : model.pth)")
 parser.add_argument("--speed-rule", action="store_true",
                     help="Vitesse variable : plus vite en ligne droite, ralentit et freine en virage (regle_vitesse.py)")
+parser.add_argument("--no-brake", action="store_true",
+                    help="Avec --speed-rule : même accélérateur, mais sans les coups de frein (pour comparer)")
 args = parser.parse_args()
-speed_rule = SpeedRule() if args.speed_rule else None
+if args.no_brake and not args.speed_rule:
+    parser.error("--no-brake s'utilise avec --speed-rule")
+speed_rule = SpeedRule(use_brake=not args.no_brake) if args.speed_rule else None
 
 # Chargement du modèle entraîné
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -93,7 +97,7 @@ def ai_commands():
     was_armed = speed_rule.armed
     throttle, brake = speed_rule.pedals(steering)
     if was_armed and not speed_rule.armed:
-        print(f"Brake (steering {steering:+.2f})")
+        print(f"{'Brake' if speed_rule.use_brake else 'Sharp turn, no brake'} (steering {steering:+.2f})")
     return steering, throttle, brake
 
 
@@ -101,7 +105,7 @@ ai_enabled = False
 enter_was_pressed = False
 
 print(f"Model: {args.model}")
-print("Speed: rule (regle_vitesse.py)" if speed_rule else f"Speed: fixed throttle {THROTTLE}")
+print(f"Speed: rule (regle_vitesse.py), brake {'on' if speed_rule.use_brake else 'off'}" if speed_rule else f"Speed: fixed throttle {THROTTLE}")
 print("Arrows: gas, brake, steering. Enter: AI on/off. Ctrl+C: quit.")
 
 try:
