@@ -711,6 +711,10 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 Sans l'option, les coups de frein sont identiques à avant. Le seuil a été choisi sur cette même session : chiffres un peu optimistes. Pas encore essayé dans le jeu. Référence à battre : 2 sorties en 5 min. Nathan a vu lui-même, avec le frein, la voiture passer des endroits où elle sortait sans : l'effet du frein est considéré comme acquis.
 
+**Essai de `--anticipate` dans le jeu (Nathan, 5 min) : 2 sorties**, autant que sans, mais la voiture passe une descente où elle sortait dans tous les autres essais. En revanche, elle s'est arrêtée dans un virage en montée, car elle freinait trop (non compté comme une sortie).
+
+**Relance ajoutée à la règle :** si l'image ne change presque plus pendant 1 s (écart moyen sous 4 sur 255), la voiture accélère à 0,6 sans freiner pendant 2 s. En roulant, l'écart n'est jamais descendu sous 8 dans nos enregistrements ; une image fixe légèrement bruitée donne 1,3. Aucun enregistrement ne montre une vraie voiture arrêtée : à vérifier dans le jeu. La relance répare l'arrêt, elle n'empêche pas de trop ralentir en montée.
+
 ---
 
 ## Où en est le projet
@@ -718,7 +722,7 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** le modèle supervisé (troisième modèle, `model.pth`, meilleur en forêt) suit la route seul avec un accélérateur fixe.
-- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. La règle de vitesse sans apprentissage (`main.py --speed-rule`) donne le meilleur résultat pour l'instant : 2 sorties en 5 min. À essayer : la même règle avec `--anticipate`, qui ralentit avant les virages. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. La règle de vitesse sans apprentissage (`main.py --speed-rule`) donne le meilleur résultat pour l'instant : 2 sorties en 5 min. Avec `--anticipate`, qui ralentit avant les virages : 2 sorties aussi, mais une descente difficile passée. À vérifier : la relance quand la voiture s'arrête en montée. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.

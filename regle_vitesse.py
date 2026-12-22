@@ -33,6 +33,19 @@ SMOOTHING_FRAMES = (
     3  # Moyenne sur 0,2 s : une seule prédiction bizarre ne doit pas faire freiner
 )
 
+# Relance d'une voiture arrêtée (vu par Nathan en montée, dans un virage : frein + accélérateur à 0,3). On la reconnaît
+# à l'image qui ne change presque plus. En roulant, l'écart entre deux images n'est jamais descendu sous 8 dans nos
+# enregistrements ; aucun ne montre la voiture arrêtée, donc le seuil reste à vérifier dans le jeu.
+STOPPED_CHANGE = 4.0  # Écart moyen entre deux images (sur 255) sous lequel la voiture est jugée arrêtée
+STOPPED_FRAMES = 15  # ... pendant ~1 s
+RESTART_THROTTLE = 0.6
+RESTART_FRAMES = 30  # ~2 s d'accélération sans freiner
+
+
+def image_change(previous, current):
+    """Écart moyen de luminosité (sur 255) entre deux images sorties de process_frame."""
+    return float(abs(current[:, :, 0] - previous[:, :, 0]).mean() * 255)
+
 
 class SpeedRule:
     def __init__(self, use_brake=True):
@@ -47,7 +60,11 @@ class SpeedRule:
         self.brake_left = 0
         # Droit au coup de frein, séparé par côté : dans un enchaînement gauche-droite, chaque virage a le sien
         self.armed = {-1: True, 1: True}
-        self.event = ""  # Coup de frein déclenché à cette image : "turn" (braquage actuel), "ahead" (annoncé) ou ""
+        self.stopped_run = 0
+        self.restart_left = 0
+        # Ce qui se déclenche à cette image : coup de frein "turn" (braquage actuel) ou "ahead" (annoncé),
+        # "restart" (relance d'une voiture arrêtée) ou "" (rien)
+        self.event = ""
 
     @staticmethod
     def _smooth(recent, value):
@@ -55,14 +72,24 @@ class SpeedRule:
         del recent[:-SMOOTHING_FRAMES]
         return sum(recent) / SMOOTHING_FRAMES  # Au démarrage, les images manquantes comptent pour 0
 
-    def pedals(self, steering, ahead=0.0):
+    def pedals(self, steering, ahead=0.0, change=None):
         """Retourne (accélérateur, frein). À appeler à chaque image.
 
-        steering : direction prédite, entre -1 et 1. ahead : direction annoncée dans ~0,5 s (0 sans --anticipate)."""
+        steering : direction prédite, entre -1 et 1. ahead : direction annoncée dans ~0,5 s (0 sans --anticipate).
+        change : résultat de image_change, pour reconnaître une voiture arrêtée (None : pas de relance)."""
         now = self._smooth(self.recent, steering)
         ahead = self._smooth(self.recent_ahead, ahead)
 
         self.event = ""
+        self.stopped_run = self.stopped_run + 1 if change is not None and change < STOPPED_CHANGE else 0
+        if self.stopped_run >= STOPPED_FRAMES and self.restart_left == 0:
+            self.event = "restart"
+            self.restart_left = RESTART_FRAMES
+            self.brake_left = 0
+        if self.restart_left > 0:
+            self.restart_left -= 1
+            return RESTART_THROTTLE, 0.0
+
         for side in (-1, 1):
             if max(now * side, ahead * side) < STEER_REARM:
                 self.armed[side] = True

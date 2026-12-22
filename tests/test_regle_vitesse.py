@@ -5,6 +5,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import numpy as np  # noqa: E402
+
 import regle_vitesse as r  # noqa: E402
 
 
@@ -58,6 +60,19 @@ def test_each_turn_of_an_s_bend_gets_its_brake():
     first = [rule.pedals(-0.9, -0.9) for _ in range(10)]
     second = [rule.pedals(-0.8, 0.9) for _ in range(10)]  # Encore à gauche, virage à droite annoncé
     assert sum(b > 0 for _, b in first) == sum(b > 0 for _, b in second) == r.BRAKE_FRAMES
+
+
+def test_stopped_car_restarts_without_braking():
+    rule = r.SpeedRule()
+    out = [rule.pedals(0.9, 0.9, 0.5) for _ in range(r.STOPPED_FRAMES + r.RESTART_FRAMES - 1)]
+    assert out[-r.RESTART_FRAMES :] == [(r.RESTART_THROTTLE, 0.0)] * r.RESTART_FRAMES
+    moving = r.SpeedRule()
+    assert all(moving.pedals(0.0, 0.0, 9.0)[0] == r.THROTTLE_STRAIGHT for _ in range(100))  # Elle roule : rien
+
+
+def test_image_change_scale():
+    a = np.zeros((27, 128, 3), np.float32)
+    assert r.image_change(a, a) == 0 and abs(r.image_change(a, a + 10 / 255) - 10) < 1e-3
 
 
 def test_never_gas_and_brake_together():

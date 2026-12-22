@@ -8,7 +8,7 @@ import vgamepad as vg
 from fenetre_jeu import CaptureJeu
 from model import SteeringNet
 from processing import process_frame
-from regle_vitesse import SpeedRule
+from regle_vitesse import SpeedRule, image_change
 
 MODEL_PATH = "model.pth"
 AHEAD_MODEL_PATH = "model_virage.pth"  # Annonce les virages (train_virage.py)
@@ -87,7 +87,12 @@ def manual_commands():
     return steering, throttle, brake
 
 
+previous_image = None  # Image précédente, pour reconnaître une voiture arrêtée (--speed-rule)
+
+
 def ai_commands():
+    global previous_image
+
     # Capture de la fenêtre du jeu (déjà en 16:9 et en BGR)
     img_bgr = capture.grab()
 
@@ -108,8 +113,12 @@ def ai_commands():
 
     if speed_rule is None:
         return steering, THROTTLE, 0.0
-    throttle, brake = speed_rule.pedals(steering, ahead)
-    if speed_rule.event:
+    change = image_change(previous_image, img_processed) if previous_image is not None else None
+    previous_image = img_processed
+    throttle, brake = speed_rule.pedals(steering, ahead, change)
+    if speed_rule.event == "restart":
+        print(f"Car stopped: restarting (image change {change:.1f})")
+    elif speed_rule.event:
         label = "Brake" if speed_rule.use_brake else "Sharp turn, no brake"
         if speed_rule.event == "ahead":
             print(f"{label} AHEAD (steering {steering:+.2f}, coming {ahead:+.2f})")
@@ -139,6 +148,7 @@ try:
             ai_enabled = not ai_enabled
             if speed_rule:
                 speed_rule.reset()
+                previous_image = None
             print("AI on" if ai_enabled else "AI off (arrows)")
         enter_was_pressed = enter_pressed
 
