@@ -559,6 +559,20 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 **Constat sur le frein :** les 8 sessions de conduite contiennent 792 freinages (frein > 0,1 sur 16 % des images, 0,88 en moyenne environ quand on freine). Ces valeurs ne servent pas encore. Piste : les utiliser pour que l'IA sache déjà freiner au début du RL.
 
+**Essai : prédire nos freinages à partir de l'image** (hors du dépôt, sessions `152111` et `162035` gardées pour le test, une à la fois). AUC : 0,5 = hasard, 1 = parfait.
+
+| Réseau parti de `model.pth`, 10 passages | AUC toutes images | AUC juste avant l'appui | Freinages annoncés | Fausses alertes |
+|---|---|---|---|---|
+| 1 image | 0,71 à 0,73 | 0,59 à 0,64 | 29 à 40 % | 22 à 24 % |
+| 4 images sur 0,2 s (comme le RL) | 0,67 à 0,71 | 0,58 à 0,63 | 33 à 37 % | 19 à 27 % |
+| 4 images sur 0,6 s | 0,69 à 0,75 | 0,65 à 0,66 | 41 à 44 % | 22 % |
+
+- Il y a un signal, mais trop faible pour freiner à notre place : plus de la moitié des freinages manqués, et une fausse alerte sur cinq moments calmes. Contrôle : le même code prédit « tourne à droite » avec une AUC de 0,93.
+- Partis de zéro avec 30 passages, les réseaux donnent des résultats proches, mais instables avec 4 images (un réseau effondré). Un seul tirage au sort par réglage : les petits écarts du tableau ne prouvent rien.
+- **Nos freinages sont courts et forts** : 0,6 s en médiane, presque toujours sans gaz, un toutes les 3,7 s environ. L'exploration du RL, elle, n'essayait que des freinages légers (0,1 à 0,25).
+
+**Conclusion :** ne pas compter sur l'imitation seule pour le frein. S'inspirer plutôt de la forme de nos freinages (courts et forts) pour l'exploration du RL.
+
 **Suite :** enregistrer des clips de forêt (et de ponts si on en trouve), puis réentraîner le modèle supervisé.
 
 ---
