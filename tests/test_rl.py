@@ -582,6 +582,66 @@ def test_collect_unsticks_the_car_after_repeated_stuck_endings():
     assert env.unsticks == 6 // EnvConfig().loop_episodes and control.waits == 0
 
 
+class CoverableGame(SimGame):
+    """Simulateur dont l'écran est recouvert par une fenêtre pendant certains appels à covered_by."""
+
+    def __init__(self, covered_calls, **kwargs):
+        super().__init__(**kwargs)
+        self.covered_calls, self.calls = covered_calls, 0
+
+    def covered_by(self):
+        self.calls += 1
+        return "VS Code" if self.calls in self.covered_calls else None
+
+    def has_focus(self):
+        return True
+
+
+def test_covered_game_drops_the_rollout_then_resumes():
+    torch.manual_seed(0)
+    # Appel 1 : départ ; appels 20 à 24 : une fenêtre passe sur le jeu en pleine collecte
+    game, env = make_env(game=CoverableGame(range(20, 25), seed=2))
+    config = dataclasses.replace(PPOConfig(), rollout_steps=64, minibatch_size=32, epochs=1, critic_warmup_updates=1)
+    messages = []
+    with tempfile.TemporaryDirectory() as folder:
+        rows = train(env, build_policy(None, config, n_stack=4), config, run_dir=folder, n_updates=1,
+                     best_model_path=os.path.join(folder, "best.pth"), log=messages.append)
+    assert len(rows) == 1 and rows[0]["total_steps"] == 64  # Seule la collecte complète et propre compte
+    text = "\n".join(messages)
+    assert "collecte en cours abandonnée" in text and "VS Code" in text and "reprise" in text
+
+
+def test_wait_visible_needs_focus_and_can_be_stopped():
+    from rl.trainer import wait_visible
+
+    class Pad:
+        def neutral(self):
+            pass
+
+    class Env:
+        pad = Pad()
+        polls = 0
+
+        def covered_by(self):
+            return "Terminal" if self.polls < 3 else None
+
+        def has_focus(self):
+            return self.polls >= 6  # Visible, mais le jeu n'a la main que plus tard
+
+    class Control:
+        def __init__(self, env, stop_at=None):
+            self.env, self.stop_at = env, stop_at
+
+        def poll(self):
+            self.env.polls += 1
+            return "stop" if self.env.polls == self.stop_at else None
+
+    env = Env()
+    assert wait_visible(env, Control(env), lambda *a: None, sleep=lambda s: None) is None and env.polls >= 10
+    env = Env()
+    assert wait_visible(env, Control(env, stop_at=2), lambda *a: None, sleep=lambda s: None) == "stop"
+
+
 def test_training_loop_runs_in_full_throttle_mode():
     torch.manual_seed(0)
     env_config = dataclasses.replace(EnvConfig(), full_throttle=True, max_throttle=0.6)

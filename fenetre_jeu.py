@@ -34,6 +34,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 GW_OWNER = 4
+GA_ROOT = 2
 SW_RESTORE = 9
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
@@ -53,6 +54,11 @@ user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintyp
 user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -211,6 +217,42 @@ def placer_fenetre(hwnd, largeur=LARGEUR, hauteur=HAUTEUR, position=POSITION, es
         f"Impossible d'obtenir une zone de jeu de {largeur} × {hauteur} en {position} : "
         f"elle fait {l} × {h} en ({x}, {y})."
     )
+
+
+PAS_GRILLE = 80  # Écart entre deux points testés, en pixels (16 × 9 = 144 points sur 1280 × 720)
+
+
+def fenetre_par_dessus(hwnd):
+    """Nom d'une fenêtre qui recouvre la zone de jeu, ou None si le jeu est bien visible.
+
+    La capture copie l'écran : une fenêtre posée sur le jeu serait vue par l'IA à la place de la route.
+    On demande à Windows quelle fenêtre se trouve sous chaque point d'une grille. Une fenêtre de plus de
+    80 pixels de côté est donc toujours vue ; une plus petite peut passer entre les points. Les surcouches
+    qui laissent passer les clics (ex. NVIDIA), souvent invisibles, sont ignorées.
+    """
+    gauche, haut, largeur, hauteur = zone_jeu(hwnd)
+    pid_jeu = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_jeu))
+    deja_vues = {hwnd}
+    for y in range(haut + PAS_GRILLE // 2, haut + hauteur, PAS_GRILLE):
+        for x in range(gauche + PAS_GRILLE // 2, gauche + largeur, PAS_GRILLE):
+            dessous = user32.WindowFromPoint(wintypes.POINT(x, y))
+            racine = user32.GetAncestor(dessous, GA_ROOT) if dessous else None
+            if not racine or racine in deja_vues:
+                continue
+            deja_vues.add(racine)
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(racine, ctypes.byref(pid))
+            if pid.value != pid_jeu.value:  # Les fenêtres du jeu lui-même ne comptent pas
+                titre = ctypes.create_unicode_buffer(200)
+                user32.GetWindowTextW(racine, titre, 200)
+                return titre.value or _nom_processus(pid.value) or "fenêtre inconnue"
+    return None
+
+
+def jeu_au_premier_plan(hwnd):
+    """Vrai si le jeu a la main (nécessaire pour recevoir la touche R)."""
+    return user32.GetForegroundWindow() == hwnd
 
 
 def verifier_fenetre(largeur=LARGEUR, hauteur=HAUTEUR):

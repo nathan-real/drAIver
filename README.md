@@ -523,6 +523,8 @@ uv run python play_rl.py          # 4. Faire conduire le modèle appris (model_r
 uv run python tests/test_rl.py    # Tests, sans le jeu
 ```
 
+Rien ne doit recouvrir la fenêtre du jeu, car la capture copie l'écran. Pendant `train_rl.py`, si une fenêtre passe sur le jeu, l'entraînement se met en pause et jette la collecte en cours ; cliquer sur le jeu le fait repartir. Les autres programmes (`recorder.py`, `main.py`, `play_rl.py`) n'ont pas cette protection.
+
 Pendant `train_rl.py` et `play_rl.py`, une **fenêtre de suivi** s'ouvre à droite du jeu. Elle montre en direct la direction, l'accélérateur et le frein envoyés à la manette, les points gagnés ou perdus à chaque image (avec le total de l'épisode), la part de route vue devant les roues, et une courbe des 10 dernières secondes. `--sans-suivi` la désactive. Un seul programme doit piloter le jeu à la fois : Entrée et Échap sont lus sur tout le PC.
 
 `train_rl.py --sim` lance la même chaîne sur un faux jeu intégré, pour vérifier que tout tourne sans Slow Roads. Le modèle supervisé n'y saura pas conduire (il a appris sur Slow Roads) : c'est un test de fonctionnement, pas de performance.

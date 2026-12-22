@@ -7,6 +7,7 @@ du code RL (et le simulateur) fonctionne sans eux.
 Interface attendue par DrivingEnv (le simulateur SimGame offre la même) :
   screen.grab()  -> image BGR 16:9
   screen.speed_reading() -> vitesse du compteur en tâche de fond (vrai jeu seulement)
+  screen.covered_by(), screen.has_focus() -> jeu recouvert ? au premier plan ? (vrai jeu seulement)
   pad.send(steering, throttle, brake), pad.respawn(), pad.neutral()
 """
 
@@ -187,13 +188,24 @@ class ScreenGrabber:
     """
 
     def __init__(self, config=None):
+        import fenetre_jeu
+
+        self._fenetre = fenetre_jeu
         self.meter = SpeedMeter(config)
+        self.hwnd = fenetre_jeu.trouver_fenetre()
 
     def grab(self):
         return self.meter.grab()
 
     def speed_reading(self):
         return self.meter.reading()
+
+    def covered_by(self):
+        """Nom de la fenêtre qui recouvre le jeu, ou None."""
+        return self._fenetre.fenetre_par_dessus(self.hwnd)
+
+    def has_focus(self):
+        return self._fenetre.jeu_au_premier_plan(self.hwnd)
 
     def close(self):
         self.meter.close()

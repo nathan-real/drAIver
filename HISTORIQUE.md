@@ -541,6 +541,7 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - **Fin d'épisode après ~4 s hors route** (60 images), avec un ou deux côtés dans l'herbe. La punition par image reste.
 - **`debug_vision.py`** : affichage à droite du jeu, cadre jaune montrant la bande vue par le réseau, touche F8 pour enregistrer une image brute et une image annotée dans `captures_vision/` (hors git).
 - 32/32 tests. Le nouveau délai n'a pas encore été essayé dans le jeu.
+- **Protection si une fenêtre recouvre le jeu** (la capture copie l'écran : l'IA verrait l'autre fenêtre). À chaque image, on demande à Windows quelle fenêtre se trouve sous 144 points de la zone de jeu (`fenetre_jeu.fenetre_par_dessus`). Si le jeu est recouvert, l'entraînement relâche les commandes, jette la collecte en cours et reprend seul quand le jeu est de nouveau visible et au premier plan. 34/34 tests.
 
 **Suite :** Nathan prend des captures (virage serré, forêt, pont, barrières, roues dans l'herbe) et on recale les zones dessus.
 

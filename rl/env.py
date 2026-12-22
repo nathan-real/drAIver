@@ -127,6 +127,15 @@ class DrivingEnv:
             good += result.road_score >= self.config.respawn_min_road
         return good >= 3
 
+    # ----- Jeu recouvert par une autre fenêtre -----
+
+    def covered_by(self):
+        """Nom de la fenêtre qui recouvre le jeu, ou None (toujours None dans le simulateur)."""
+        return self.screen.covered_by() if hasattr(self.screen, "covered_by") else None
+
+    def has_focus(self):
+        return self.screen.has_focus() if hasattr(self.screen, "has_focus") else True
+
     # ----- Interface -----
 
     def reset(self):

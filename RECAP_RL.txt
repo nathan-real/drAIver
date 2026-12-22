@@ -60,6 +60,8 @@
   Ensuite : sortie de route en 2 niveaux (60 images = ~4 s, un côté ou les deux, depuis le 22/12),
   respawn_grace_frames 30, anti-boucle (EnvConfig.loop_*), brake_weight 0.5, actor_lr 1e-4, critic_warmup 10,
   freinages d'exploration tenus (trainer.ExplorationNoise, brake_noise_hold_frames 8), keep_awake,
+  jeu recouvert : fenetre_jeu.fenetre_par_dessus -> screen/env.covered_by -> collect renvoie "covered" (collecte
+  jetée), trainer.wait_visible/safe_reset attendent que le jeu soit visible et au premier plan,
   fenêtre de suivi rl/dashboard.py (Dashboard.update ; collect/train(monitor=) ; --sans-suivi).
   Route = asphalte gris peu saturé ; herbe très saturée jaune-verte ; barrières = clôtures bois SOMBRE brun.
 - dataset/ (non fourni) contient aussi throttle et brake (colonnes du CSV), inutilisés par le supervisé.

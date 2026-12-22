@@ -77,10 +77,52 @@ def show(monitor, info, reward, done_reason=None, status=""):
                    info.get("road_left"), info.get("road_right"), info.get("off_road", False), done_reason, status)
 
 
+def covered_by(env):
+    """Nom de la fenêtre qui recouvre le jeu, ou None."""
+    return env.covered_by() if hasattr(env, "covered_by") else None
+
+
+def wait_visible(env, control, log, monitor=None, sleep=time.sleep):
+    """Si une fenêtre recouvre le jeu, attend que le jeu soit visible ET au premier plan depuis ~1 s.
+
+    Le premier plan est exigé car la touche R part vers la fenêtre active. Retourne "stop" si Échap
+    est pressé, sinon None (tout de suite si rien ne recouvre le jeu)."""
+    name = covered_by(env)
+    if name is None:
+        return None
+    env.pad.neutral()
+    log(f"\nPause : la fenêtre « {name} » recouvre le jeu. Cliquez sur le jeu pour reprendre (Échap : arrêter).")
+    if monitor is not None:
+        monitor.update(status="Pause : le jeu est recouvert. Cliquez dessus pour reprendre.")
+    clear = 0
+    while clear < 5:
+        if control.poll() == "stop":
+            return "stop"
+        clear = clear + 1 if covered_by(env) is None and env.has_focus() else 0
+        sleep(0.2)
+    log("Le jeu est de nouveau visible : reprise.")
+    return None
+
+
+def safe_reset(env, control, log, monitor=None):
+    """env.reset(), en attendant d'abord que le jeu soit visible. Retourne None si Échap est pressé.
+
+    Un respawn refusé parce qu'une fenêtre est arrivée pendant la vérification est refait."""
+    while True:
+        if wait_visible(env, control, log, monitor) == "stop":
+            return None
+        try:
+            return env.reset()
+        except RespawnError:
+            if covered_by(env) is None:
+                raise
+
+
 def collect(env, policy, buffer, obs, config, control, log, monitor=None, status=""):
     """Remplit le tampon. Retourne (obs suivante, statistiques, interruption).
 
-    interruption : None, "pause" ou "stop". Après une pause, la collecte en cours est abandonnée.
+    interruption : None, "pause", "covered" (une fenêtre recouvre le jeu) ou "stop". Après une pause ou
+    une fenêtre sur le jeu, la collecte en cours est abandonnée.
     monitor : fenêtre de suivi en direct (rl/dashboard.py), ou None."""
     device = next(policy.parameters()).device
     stats = {"rewards": 0.0, "speed": 0.0, "brake": 0.0, "episodes": 0, "length": 0, "reasons": Counter()}
@@ -100,6 +142,10 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
         raw, log_prob, value = policy.act(_to_tensor(obs, device), noise=noise.sample())
         env_action = ActorCritic.to_env_action(raw)[0].cpu().numpy()
         next_obs, reward, terminated, truncated, info = env.step(env_action)
+        if covered_by(env) is not None:
+            # L'IA ne voit plus la route : cette image, et la collecte en cours, ne valent rien
+            env.pad.neutral()
+            return obs, stats, "covered"
         episode_length += 1
         done_reason = (info["reason"] if terminated else "timeout") if (terminated or truncated) else None
         show(monitor, info, reward, done_reason, f"{status} | image {buffer.size + 1}/{buffer.capacity}")
@@ -136,19 +182,23 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
                     if control.wait_resume() == "stop":
                         return obs, stats, "stop"
             try:
-                obs = env.reset()
+                obs = safe_reset(env, control, log, monitor)
             except RespawnError as error:
                 log(f"\n{error}")
                 if unblock(env, monitor, log, "Respawn refusé."):
                     try:
-                        obs = env.reset()
+                        obs = safe_reset(env, control, log, monitor)
+                        if obs is None:
+                            return obs, stats, "stop"
                         continue
                     except RespawnError as again:
                         log(f"\n{again}")
                 log("Remettez la voiture sur la route à la main, puis appuyez sur Entrée.")
                 if control.wait_resume() == "stop":
                     return obs, stats, "stop"
-                obs = env.reset()
+                obs = safe_reset(env, control, log, monitor)
+            if obs is None:
+                return obs, stats, "stop"
     return obs, stats, None
 
 
@@ -212,7 +262,12 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
 
     log(f"Dossier de la session : {run_dir}")
     log("Entrée : pause / reprise. Échap ou Ctrl+C : arrêt propre.")
-    obs = env.reset()
+    obs = safe_reset(env, control, log, monitor)
+    if obs is None:  # Échap pendant que le jeu était recouvert
+        env.close()
+        if monitor is not None:
+            monitor.close()
+        return []
     obs_shape = obs.shape
     rows, total_steps = [], 0
     update = start_update
@@ -228,11 +283,16 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
 
             if interruption == "stop":
                 break
-            if interruption == "pause":
-                log("Pause (collecte en cours abandonnée). Entrée pour reprendre, Échap pour arrêter.")
-                if control.wait_resume() == "stop":
+            if interruption in ("pause", "covered"):
+                if interruption == "pause":
+                    log("Pause (collecte en cours abandonnée). Entrée pour reprendre, Échap pour arrêter.")
+                    if control.wait_resume() == "stop":
+                        break
+                else:
+                    log("\nJeu recouvert par une autre fenêtre : collecte en cours abandonnée.")
+                obs = safe_reset(env, control, log, monitor)  # Attend que le jeu soit visible
+                if obs is None:
                     break
-                obs = env.reset()
                 continue
 
             update += 1
@@ -301,7 +361,9 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 f"arrêt {reasons['stuck']}) | KL {row['kl']:.4f} | VarExp {row['explained_variance']:.2f}"
                 f"{'' if actor_enabled else ' | échauffement du critique'}{saved}"
             )
-            obs = env.reset()  # Repart d'une voiture bien placée après la pause d'apprentissage
+            obs = safe_reset(env, control, log, monitor)  # Repart d'une voiture bien placée après l'apprentissage
+            if obs is None:
+                break
     except KeyboardInterrupt:
         log("\nArrêt demandé (Ctrl+C).")
     finally:
