@@ -51,7 +51,8 @@ Objectifs par priorité :
 | 13 | 20/12/2026 | Test de la mesure de vitesse jusqu'à 190 km/h | **Échec** à 15 img/s ; à 82 img/s, fiable entre 0 et 145 km/h (erreur moyenne 10 km/h) |
 | 14 | 20/12/2026 | Compteur de vitesse par vision en tâche de fond, calibration avec le compteur du jeu | 82 mesures/s ; caméra capot : erreur moyenne 10 km/h en ligne droite, **27 km/h sur la carte à virages** |
 | 15 | 20/12/2026 | Mode « toujours à fond » : l'IA ne commande que la direction et le frein | Plus besoin de mesurer la vitesse pour la récompense ; 27/27 tests |
-| 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s |
+| 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s ; vision et frein du RL corrigés |
+| 17 | 22/12/2026 | Troisième modèle supervisé, avec des clips de forêt | **Meilleur dans le jeu** ; erreur en forêt réduite de 36 % |
 
 ---
 
@@ -584,10 +585,10 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 | **Fort ou rien, avec sa propre tête, 10 fois plus rapide** (2 essais) | 1 sur 16, 1 sur 17 | **14 sur 14, 17 sur 17** | **44 à 54 % / 0,1 à 0,4 %** |
 
 - Deux causes au frein jamais appris : des freinages trop faibles, et un apprentissage bien trop lent pour une sortie partie de zéro.
-- Les anciens modèles RL ne sont plus compatibles (refusés avec un message clair) ; on repart de zéro de toute façon. 39/39 tests.
+- Les anciens modèles RL ne sont plus compatibles (refusés avec un message clair) ; on repart de zéro de toute façon. 38/38 tests.
 - **Limite :** dans le mini-jeu, le signal est évident et la direction ne compte pas. Le vrai jeu sera plus difficile. Rien n'a encore été essayé dans Slow Roads.
 
-**Choix du meilleur modèle :** `model_rl.pth` est maintenant gardé sur la récompense moyenne des 5 dernières mises à jour, au lieu d'une seule. Exemple dans la session 63–100 : la mise à jour 85 avait été choisie pour son score de 0,82, alors que ses voisines faisaient 0,54 à 0,74 ; c'était surtout une portion de route facile. Avec la moyenne, ce serait la 89 (0,70 en moyenne). Le journal et la courbe montrent aussi cette moyenne. 40/40 tests.
+**Choix du meilleur modèle :** `model_rl.pth` est maintenant gardé sur la récompense moyenne des 5 dernières mises à jour, au lieu d'une seule. Exemple dans la session 63–100 : la mise à jour 85 avait été choisie pour son score de 0,82, alors que ses voisines faisaient 0,54 à 0,74 ; c'était surtout une portion de route facile. Avec la moyenne, ce serait la 89 (0,70 en moyenne). Le journal et la courbe montrent aussi cette moyenne. 39/39 tests.
 
 **Clips de forêt et modèle candidat :** Nathan a enregistré 13 clips (1 546 images, 1 min 43), vérifiés un par un. Aucun pont trouvé en plus d'une heure de jeu : pas de clips de pont. Deux entraînements identiques, avec et sans les clips de forêt dans les lots :
 
@@ -603,19 +604,31 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 **Suite :** enregistrer des clips de forêt (et de ponts si on en trouve), puis réentraîner le modèle supervisé.
 
+### Étape 17 : troisième modèle supervisé, avec des clips de forêt
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (clips, essais dans le jeu), Claude (entraînement)
+
+**Ce qui a été fait :** le modèle réentraîné avec les 13 clips de forêt (chiffres et témoin à l'étape 16) devient `model.pth`. L'ancien est gardé sous `model_v2.pth` / `loss_v2.png`.
+
+**Pourquoi :** la conduite était plus erratique en forêt.
+
+**Résultat :** comparé dans le jeu par Nathan, le nouveau modèle est meilleur que l'ancien. Sur les images de test, il braque dans le bon sens 98 % du temps en conduite normale, 89 % en récupération et 100 % en forêt.
+
+**Décision / suite :** relancer le RL de zéro depuis ce modèle, avec les règles de l'étape 16, sans plus les changer pendant la session.
+
 ---
 
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
-- **Ce qui marche :** le modèle supervisé (second modèle, `model.pth`) suit la route seul avec un accélérateur fixe.
-- **En cours :** préparer un nouvel entraînement RL depuis zéro (étape 16), en commençant par revoir les zones de vision, sur la branche `rl`. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **Ce qui marche :** le modèle supervisé (troisième modèle, `model.pth`, meilleur en forêt) suit la route seul avec un accélérateur fixe.
+- **En cours :** relancer l'entraînement RL depuis zéro, à partir du nouveau modèle supervisé, sur la branche `rl`. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.
 - **Prochaines étapes :**
-  1. suivre le plan de l'étape 16 : zones de vision, nouveaux clips et réentraînement du supervisé, correction du frein, puis RL relancé de zéro avec des règles figées ;
+  1. relancer le RL de zéro avec des règles figées, et vérifier que l'IA apprend à freiner avant les virages (colonne `brake_starts` du journal) ;
   2. monter l'accélérateur maximum (0,6 → 0,8 → 1) quand l'IA s'en sort ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).

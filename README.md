@@ -180,13 +180,16 @@ Le dataset **n'est pas sur GitHub**, car il est trop volumineux (environ 420 Mo)
 
 ```
 dataset/
-├── dataset/                      conduite normale
+├── driving/                      conduite normale
 │   ├── run_20261007_164612/
 │   ├── run_20261025_145602/
 │   └── ...                       8 sessions
-└── recovery/                     clips de récupération
-    ├── run_20261102_213727/
-    └── ...                       128 clips
+├── recovery/                     clips de récupération
+│   ├── run_20261102_213727/
+│   └── ...                       208 clips
+└── foret/                        clips de conduite en forêt
+    ├── run_20261222_155231/
+    └── ...                       13 clips
 ```
 
 Il n'est nécessaire que pour **réentraîner** : `model.pth` suffit pour faire conduire l'IA.
@@ -227,7 +230,9 @@ Seule la colonne `steering` sert à l'entraînement pour l'instant.
 | **Durée par enregistrement** | 1 à 10 minutes | 1 à 5 secondes |
 | **Répartition** | — | Moitié depuis la droite, moitié depuis la gauche |
 
-**Au total : 52 142 images**, de 128 × 72 pixels.
+S'y ajoutent 80 clips de récupération ciblés sur les lignes de bord (05/11/2026) et 13 clips de forêt (1 546 images, 22/12/2026).
+
+**Au total : 55 445 images**, de 128 × 72 pixels.
 
 ### Pourquoi des clips de récupération ?
 
@@ -333,7 +338,7 @@ Une partie des données est mise de côté et **jamais montrée au modèle penda
 - **Récupération :** 1 clip sur 10.
 - **Forêt et pont :** 1 clip sur 5, dès qu'il y en a (au moins 2 clips par catégorie).
 
-Cela donne **46 139 images d'entraînement et 6 003 images de test**.
+Cela donne **48 844 images d'entraînement et 6 601 images de test**.
 
 On sépare **par session entière**, et non image par image. Deux images consécutives sont presque identiques : si l'une était en entraînement et sa voisine en test, le test serait trop facile, et le score trompeur.
 
@@ -405,8 +410,9 @@ L'écart entre les deux montre que le modèle commence à **apprendre par cœur*
 
 | Données de test | Erreur du modèle (MSE) | Erreur si on ne tournait jamais | Bon sens de braquage* |
 |---|---|---|---|
-| Conduite normale (5 477 images) | **0,034** | 0,167 | **98 %** |
-| Récupération (526 images) | **0,125** | 0,290 | **89 %** |
+| Conduite normale (5 477 images) | **0,032** | 0,167 | **98 %** |
+| Récupération (722 images) | **0,118** | 0,289 | **89 %** |
+| Forêt (402 images) | **0,036** | 0,113 | **100 %** |
 
 *\*Sur les images où le conducteur braquait nettement, au-delà de ±0,3.*
 
@@ -437,7 +443,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `train.py` | **Entraînement** du modèle |
 | `model.py` | **Architecture** du réseau de neurones |
 | `processing.py` | **Préparation des images** (crop, YUV, normalisation), commune à l'entraînement et à la conduite |
-| `model.pth` | **Modèle entraîné** : les paramètres appris |
+| `model.pth` | **Modèle entraîné** : les paramètres appris (`model_v1.pth`, `model_v2.pth` : les versions précédentes) |
 | `loss.png` | **Courbe d'apprentissage** du dernier entraînement |
 | `test.py` | Affiche les valeurs de la manette PS4, pour vérifier qu'elle est bien lue |
 | `simulation.py` | Premier test de la manette virtuelle, qui envoie de faux mouvements au jeu |
