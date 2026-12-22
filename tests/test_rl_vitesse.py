@@ -140,10 +140,39 @@ def test_dashboard_follows_the_drive():
     monitor.close()
     print(f"  dessin : {1000 * duration:.0f} ms par image")
     assert monitor.exits == 1 and monitor.km > 0 and duration < 0.04
+    assert monitor.lost == 30 and "sortie de route" in monitor.penalty_text
+    assert 0 < monitor.gained <= 14 * 0.8  # Même échelle que la récompense : 0,8 par décision à 80 km/h
     if os.environ.get("SUIVI_PNG"):
         import cv2
 
         cv2.imwrite(os.environ["SUIVI_PNG"], cv2_image)
+
+
+def test_resized_window_does_not_stop_the_session():
+    from fenetre_jeu import ErreurFenetre
+    from rl.speed_game import SteadyCapture
+
+    class Source:
+        good, tries = True, 0
+
+        def grab(self):
+            if not self.good:
+                raise ErreurFenetre("essai : mauvaise taille")
+            return "image"
+
+    source, waits = Source(), []
+
+    def replace():
+        source.tries += 1
+        if source.tries < 3:
+            raise ErreurFenetre("pas encore")
+        source.good = True
+
+    capture = SteadyCapture(source, replace, waits.append)
+    assert capture.grab() == "image" and capture.problem() is None
+    source.good = False
+    assert capture.grab() == "image" and len(waits) == 2
+    assert capture.problem() and capture.problem() is None  # Signalé une fois : la collecte est abandonnée
 
 
 def test_game_world_matches_main():

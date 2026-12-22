@@ -213,6 +213,7 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
         while update < n_updates:
             if env.monitor is not None:
                 phase = "l'IA apprend" if update >= config.critic_warmup_updates else "échauffement"
+                env.monitor.start_update()
                 env.monitor.status = f"Mise à jour {update + 1}/{n_updates} ({phase})"
             buffer, infos, decisions = RolloutBuffer(config.rollout_steps, (OBS_SIZE,), 1, np.float32), [], []
             lag = env.lag_count
@@ -221,6 +222,8 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                     if item is None:  # Pause ou jeu recouvert : la collecte recommence, il y aurait un trou dedans
                         log("Collecte en cours abandonnée.")
                         buffer.size, infos, decisions = 0, [], []
+                        if env.monitor is not None:
+                            env.monitor.start_update()
                         continue
                     seen, (raw, log_prob, value, mean), reward, info, obs = item
                     if buffer.is_full():

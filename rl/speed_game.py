@@ -21,6 +21,43 @@ STEERING_MODEL = "model.pth"
 AHEAD_MODEL = "model_virage.pth"
 
 
+class SteadyCapture:
+    """Capture qui survit à un changement de taille de la fenêtre du jeu : elle la replace et continue.
+
+    Sans cela, une fenêtre redimensionnée par erreur arrête toute la session (arrivé le 23/12/2026)."""
+
+    def __init__(self, source=None, replace=None, sleep=time.sleep):
+        """source, replace : remplacés par des faux dans les tests."""
+        import fenetre_jeu
+
+        self.error, self.sleep = fenetre_jeu.ErreurFenetre, sleep
+        self.source = source or fenetre_jeu.CaptureJeu()
+        self.replace = replace or (lambda: fenetre_jeu.placer_fenetre(self.source.hwnd))
+        self.broken = self.disturbed = False
+
+    def grab(self):
+        while True:
+            try:
+                frame = self.source.grab()
+                self.broken = False
+                return frame
+            except self.error as error:
+                if not self.broken:
+                    print(f"\n{error}\nJe replace la fenêtre.")
+                self.broken = self.disturbed = True
+                try:
+                    self.replace()
+                except self.error:
+                    self.sleep(1.0)  # Fenêtre réduite, en plein écran ou fermée : nouvel essai
+
+    def problem(self):
+        """Message si la taille a changé depuis le dernier appel (même si c'est déjà réparé), sinon None."""
+        if self.broken or self.disturbed:
+            self.disturbed = self.broken
+            return "Slow Roads, mauvaise taille"
+        return None
+
+
 class GameWorld:
     clock = staticmethod(time.perf_counter)
     sleep = staticmethod(time.sleep)
@@ -34,6 +71,7 @@ class GameWorld:
         self.frame_size = VisionConfig().frame_size
         self.previous = None
         self.hwnd = hwnd
+        self.capture = None
         if live is None:
             import fenetre_jeu
             from vitesse_image import LiveSpeed
@@ -41,7 +79,12 @@ class GameWorld:
             from .windows_io import VirtualGamepad
 
             config = EnvConfig()
-            live = LiveSpeed(device)
+
+            def source():
+                self.capture = SteadyCapture()
+                return self.capture
+
+            live = LiveSpeed(device, source_factory=source)
             pad = VirtualGamepad(config.respawn_mode, config.respawn_button, config.respawn_key)
             self.hwnd = fenetre_jeu.trouver_fenetre()
         self.live, self.pad = live, pad
@@ -78,7 +121,8 @@ class GameWorld:
     def covered_by(self):
         import fenetre_jeu
 
-        return fenetre_jeu.fenetre_par_dessus(self.hwnd) if self.hwnd else None
+        problem = self.capture.problem() if self.capture else None
+        return problem or (fenetre_jeu.fenetre_par_dessus(self.hwnd) if self.hwnd else None)
 
     def has_focus(self):
         import fenetre_jeu

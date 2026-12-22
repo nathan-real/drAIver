@@ -218,7 +218,7 @@ class SpeedEnv:
             if self.monitor is not None:
                 new = exits - shown
                 self.monitor.frame(r, speed, self.rule.target, self.offset, gas, brake,
-                                   points - cfg.exit_penalty * new, new, reason)
+                                   points / cfg.decision_frames, cfg.exit_penalty * new, new, reason)
                 shown = exits
             if reason:
                 break
