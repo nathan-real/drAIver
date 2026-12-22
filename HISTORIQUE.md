@@ -45,6 +45,16 @@ Objectifs par priorité :
 | 7 | 06/11/2026 | Courbe d'apprentissage lisible | Axe à partir de 0 |
 | 8 | 10/12/2026 | Module d'apprentissage par renforcement | Code écrit, **pas encore essayé dans le jeu** |
 | 9 | 19/12/2026 | Revue du module RL et organisation du dépôt | Tests OK, branche `rl`, cet historique |
+| 10 | 19/12/2026 | Constat : le dataset mélange deux cadrages (16:10 et 16:9) | Capot décalé d'environ 5 % entre les deux |
+| 11 | 19/12/2026 | Fenêtre de jeu fixe en 1280 × 720, respawn par la touche R | Capture identique pour les trois programmes |
+| 12 | 19/12/2026 | Premiers essais dans le jeu, vision RL adaptée à la caméra capot | Sorties de route bien détectées, respawn R validé, barrières désactivées |
+| 13 | 20/12/2026 | Test de la mesure de vitesse jusqu'à 190 km/h | **Échec** à 15 img/s ; à 82 img/s, fiable entre 0 et 145 km/h (erreur moyenne 10 km/h) |
+| 14 | 20/12/2026 | Compteur de vitesse par vision en tâche de fond, calibration avec le compteur du jeu | 82 mesures/s ; caméra capot : erreur moyenne 10 km/h en ligne droite, **27 km/h sur la carte à virages** |
+| 15 | 20/12/2026 | Mode « toujours à fond » : l'IA ne commande que la direction et le frein | Plus besoin de mesurer la vitesse pour la récompense ; 27/27 tests |
+| 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s ; vision et frein du RL corrigés |
+| 17 | 22/12/2026 | Troisième modèle supervisé, avec des clips de forêt | **Meilleur dans le jeu** ; erreur en forêt réduite de 36 % |
+| 18 | 22/12/2026 | Longue session de RL (100 mises à jour) avec le frein « fort ou rien » | **Échec** : l'IA a désappris le frein, sort plus souvent, et la direction s'est un peu abîmée |
+| 19 | 22/12/2026 | Vitesse estimée à l'image, et vitesse visée selon le virage | **Aucune sortie en 5,6 min** avec `--target-speed` ; vitesse estimée à 3 km/h près |
 
 ---
 
@@ -226,17 +236,561 @@ Le second modèle apprend aussi moins par cœur : écart entraînement/test d'en
 
 ---
 
+### Étape 10 : constat, le dataset mélange deux cadrages
+
+**Date :** 19/12/2026
+
+**Constat :** `recorder.py`, `main.py` et `rl/windows_io.py` capturaient **tout l'écran**, puis coupaient le haut de l'image pour revenir en 16:9. Or le dataset a été enregistré sur deux PC dont les écrans n'ont pas le même format :
+
+| Données | PC | Écran | Ce que faisait le code |
+|---|---|---|---|
+| 8 sessions de conduite normale | Portable | 1280 × 800 (16:10) | Coupe 10 % en haut |
+| 128 clips de récupération | PC fixe (RTX 3060 Ti) | 1920 × 1080 (16:9) | Ne coupe rien |
+| 80 clips lignes de bord | Portable | 1280 × 800 (16:10) | Coupe 10 % en haut |
+
+Le jeu ne cadre pas la scène de la même façon selon le format de l'écran : entre les deux, **le capot est décalé d'environ 5 % de la hauteur de l'image**. Le modèle supervisé `model.pth` a donc appris sur des images au cadrage légèrement différent selon leur origine.
+
+**Pourquoi c'est un problème :** le modèle doit s'adapter à deux cadrages au lieu d'un, et la bande gardée par `processing.py` (ciel et capot retirés) ne tombe pas exactement au même endroit. Pour le RL, les zones de détection de la route et des barrières ont été calées sur une seule capture du portable en 16:10.
+
+**Décision :** capturer désormais une **fenêtre de jeu de taille fixe**, identique sur tous les PC (étape 11). Pour un projet entièrement propre, il faudrait réenregistrer le dataset supervisé dans cette fenêtre et réentraîner ; ce n'est pas fait pour l'instant, on le fera si le RL a du mal au départ.
+
+---
+
+### Étape 11 : fenêtre de jeu fixe en 1280 × 720 et respawn par la touche R
+
+**Date :** 19/12/2026
+
+**Ce qui a été fait :**
+
+1. **`lancer_jeu.py`** : lance Slow Roads par Steam s'il n'est pas ouvert (c'est la version Steam qui est utilisée, une application Electron, c'est-à-dire un navigateur Chromium embarqué). Le jeu démarre en plein écran : le script appuie sur **F11** pour le passer en fenêtré (seulement si le jeu a la main), puis place la fenêtre pour que sa **zone de jeu fasse exactement 1280 × 720, coin haut-gauche en (320, 180)**, centrée sur un écran 1920 × 1080. Il s'arrête avec une erreur s'il n'y arrive pas.
+2. **`fenetre_jeu.py`** : module commun qui retrouve la fenêtre de `slowroads.exe`, mesure sa zone de jeu (l'intérieur, sans barre de titre ni bords), la place, et fournit **la capture commune `CaptureJeu`**. Le programme se déclare « DPI-aware », pour que 1280 × 720 corresponde à de vrais pixels même avec une mise à l'échelle de Windows différente de 100 %.
+3. **`recorder.py`, `main.py` et `rl/windows_io.py` (`ScreenGrabber`) utilisent tous `CaptureJeu`** : ils capturent la zone de jeu seule, directement en 16:9, au lieu de l'écran entier coupé en haut. Ils refusent de démarrer si la zone ne fait pas 1280 × 720, et s'arrêtent si la fenêtre est redimensionnée en cours de route.
+4. **Respawn :** dans Slow Roads (Steam), c'est la **touche R du clavier** (vérifié par Nathan). Le réglage par défaut du RL (`EnvConfig.respawn_mode` dans `rl/config.py`) passe de la manette à la touche R ; le code savait déjà envoyer une touche.
+
+**Pourquoi :** avoir exactement le même cadrage pour l'enregistrement, la conduite et l'entraînement RL, quel que soit le PC (leçon des étapes 3 et 10).
+
+**Résultat :** sur le PC fixe, la fenêtre est placée du premier coup ; la capture ne contient que la route, sans bord ni barre de titre. Une capture prend environ **12 ms**, largement sous les 66 ms d'une image à 15 images par seconde. Les 20 tests passent toujours.
+
+**Contraintes :** on capture les pixels de l'écran, donc la fenêtre du jeu doit rester **visible** (pas cachée par une autre fenêtre) ; elle doit aussi **avoir la main** pour recevoir la manette virtuelle et la touche R. Windows refuse qu'un script lancé depuis VS Code donne lui-même la main au jeu : il faut cliquer dessus.
+
+**Décision / suite :** revérifier les zones de détection du RL avec `debug_vision.py` dans cette fenêtre, puis recalibrer (`calibrate.py`).
+
+---
+
+### Étape 12 : premiers essais dans le jeu, vision du RL adaptée à la caméra capot
+
+**Date :** 19/12/2026
+
+**Méthode d'essai :** un script temporaire fait conduire le **modèle supervisé** dans le jeu (manette virtuelle, accélérateur 0,4), enregistre ce que la vision du RL détecte sur chaque image, puis force une sortie de route (braquage à droite) et appuie sur R. Personne ne conduit : on regarde ensuite les images annotées.
+
+**Problèmes trouvés au premier essai :**
+
+1. **La voiture ne bougeait pas** : les commandes de la manette virtuelle n'étaient pas assignées dans la version Steam. Nathan les a assignées ; il faut parfois resélectionner la manette dans le jeu.
+2. **Mauvaise caméra :** les zones de la vision RL avaient été calées sur la capture de `settings/` prise en **caméra de poursuite** (voiture vue de derrière), alors que le dataset et le modèle supervisé utilisent la **caméra capot**. Résultat : « hors route » sur 100 % des images alors que la voiture était sur la chaussée (une zone « roue » tombait dans l'herbe), et le capot blanc compté comme une ligne de route.
+3. **Barrières :** la détection ne reconnaît que le bois brun ; elle réagit aux buissons et aux arbres, mais pas aux glissières en métal gris. Le jeu a plusieurs types de barrières (bois, métal, passages en forêt).
+4. **La touche R n'avait aucun effet :** la touche simulée n'avait pas de code « physique » (scancode), or les jeux web identifient les touches par ce code.
+
+**Ce qui a été fait :**
+
+- **Géométrie de la vue capot mesurée** sur environ 200 images du jeu : capot à partir de 0,767 de la hauteur au centre (plus bas sur les côtés), horizon à 0,50 (au lieu de 0,32).
+- **`rl/config.py` / `rl/vision.py`** : la zone « voiture » devient la **zone du capot** (exclue de la route et de la mesure de vitesse) ; les zones « à côté des roues » sont placées sur la chaussée juste devant le capot, en x = 0,37–0,42 et 0,58–0,63, et **renommées `path_left` / `path_right`** (« zones de passage ») : les roues ne sont pas visibles en vue capot, ces zones regardent la route là où passeront les côtés de la voiture ; zone de mesure de la vitesse et horizon recalés.
+- **Barrières désactivées** (`VisionConfig.barrier_enabled = False`), décision de Nathan. Le masque reste affiché par `debug_vision.py`. **Risque signalé par Nathan :** que l'IA apprenne à s'appuyer sur les barrières pour rester sur la route. Garde-fou existant : la récompense de vitesse est multipliée par la position sur la route, donc frotter une barrière (au bord et ralenti) ne rapporte rien. À surveiller pendant les premiers entraînements ; sinon, ajouter une punition pour les chocs (chute brutale de vitesse).
+- **Respawn :** la touche R est envoyée avec son scancode (`press_key` dans `rl/windows_io.py`).
+- **Simulateur** (`rl/sim.py`) passé en vue capot avec la même géométrie ; **tests** adaptés, avec une nouvelle capture de référence en vue capot : `settings/capture_capot_2026-12-19_1280x720.png`. Les 20 tests passent.
+
+**Résultat :**
+
+| Vérification | Anciennes zones | Nouvelles zones |
+|---|---|---|
+| 128 clips de récupération du 02/11, début du clip (voiture au bord ou dans l'herbe) : « hors route » | 100 % | 100 % |
+| Mêmes clips, fin du clip (voiture revenue sur la route) : « hors route » à tort | 16 % | **2 %** |
+| Conduite normale dans le jeu : « hors route » à tort | 100 % | **1 %** (images isolées) |
+
+Au dernier essai, les « hors route » relevés pendant la conduite correspondaient à de **vraies sorties** (départ au bord de la route, puis le modèle supervisé parti dans l'herbe dans un virage). **La touche R replace bien la voiture au milieu de la route.** La vitesse mesurée augmente quand la voiture roule.
+
+**Décision / suite :** calibrer (`calibrate.py`), puis un premier court entraînement RL en surveillant la voiture, en particulier le long des barrières.
+
+---
+
+### Étape 13 : la mesure de vitesse par flux optique échoue dans le vrai jeu
+
+**Date :** 20/12/2026
+
+**Contexte :** Nathan a fait la calibration (`calibrate.py`) et atteint 230 km/h au compteur du jeu, alors que la mesure de vitesse du RL plafonnait vers 70 km/h dans le simulateur.
+
+**Ce qui a été fait :** sur une carte en ligne droite, un script maintient l'accélérateur 75 s (flèche du haut), puis freine 10 s, en enregistrant les 1 265 images. Le compteur du jeu (affiché avec la touche U) est lu toutes les 5 s : 0 → 87 → 128 → 146 → 164 → 188 → 190 km/h, puis 167 à 185 km/h selon le relief. La mesure par flux optique est ensuite rejouée sur ces images avec 7 réglages (hauteur de la bande de sol, résolution).
+
+**Résultat :** **échec**, quel que soit le réglage. La corrélation avec le compteur reste entre 0,38 et 0,65 ; certaines mesures sont même négatives (réglage d'origine : 1,42 à l'arrêt, 0,10 à 128 km/h). Cause : à 15 images/s, la voiture avance de 1,6 m entre deux images à 87 km/h et de 3,5 m à 190 km/h ; le sol se déplace trop pour être suivi et le flux s'accroche à de mauvais motifs. La voiture atteint 87 km/h en 5 s : toute la conduite réelle se fait dans cette zone. Le simulateur ne le montrait pas, car on n'y roule pas aussi vite. L'échelle de vitesse de `rl_calibration.json` n'a donc pas de sens.
+
+**Autre constat :** au premier essai, le jeu ne lisait pas la manette virtuelle (voiture restée à 0 km/h). Il faut parfois la resélectionner dans le jeu.
+
+**Lire le compteur à l'écran ?** Écarté par Nathan : le projet vise la conduite par vision par ordinateur, la vitesse doit venir de l'image de la route, pas d'un affichage propre au jeu.
+
+**Essai : capturer plus vite.** Même accélération (0 → 184 km/h), capture aussi rapide que possible : **82 images/s**, sans image en double (le jeu s'affiche au moins aussi vite). Mesure rejouée à 82, 41, 27 et 16 images/s :
+
+| Meilleur réglage (bande 0,55–0,65, pleine résolution) | 16 img/s | 27 img/s | 41 img/s | 82 img/s |
+|---|---|---|---|---|
+| Corrélation avec le compteur | 0,26 | 0,28 | 0,39 | **0,79** |
+
+À 82 images/s, la mesure moyenne par tranche de vitesse réelle vaut 1,2 (arrêt), 8,3 (5–60 km/h), 22,1 (60–110), 31,6 (110–145), **20,9 (145–170)**, 33,9 (170–190). La cadence aide nettement, mais la mesure dépend encore du paysage (texture de l'herbe, relief qui déplace l'horizon) : elle n'est pas toujours croissante avec la vitesse, donc pas encore utilisable comme récompense.
+
+**Essai : vue de dessus (odométrie visuelle).** Idée : redresser la route juste devant la voiture comme vue d'en haut (un pixel = une distance fixe au sol), puis mesurer de combien elle glisse entre deux images, comme une souris optique. Proposition de Nathan : utiliser la **caméra « plaque d'immatriculation »**, plus basse, qui montre la route de plus près (le modèle supervisé y conduit correctement d'après son essai). Nouvelle accélération en ligne droite (0 → 190 km/h), à 81 images/s, bas de l'image en pleine résolution.
+
+- **Obstacle n° 1 :** l'asphalte de Slow Roads n'a qu'un grain très fin, et une partie de ce grain est **fixe par rapport à l'écran** (effet de rendu du jeu) : la comparaison de deux images trouve un décalage nul, même à 66 km/h.
+- **Parade :** soustraire ce qui reste fixe à l'écran (moyenne des images récentes) et interdire le décalage nul. Quand la mesure accroche, elle est cohérente (à 175 km/h, même défilement de 4,2–4,4 px/ms en comparant des images espacées de 1, 2 ou 3 captures ; ressemblance 0,86–0,98).
+- **Reste :** elle décroche encore par moments (les lignes blanches continues la trompent), et l'échelle n'est pas encore proportionnelle à la vitesse (trapèze placé à la main, voiture pas centrée).
+
+**Décision / suite :** piste prometteuse mais pas encore fiable ; elle demande encore du travail (masquer les lignes, placer le trapèze automatiquement, tester en virage).
+
+**Recentrage sur la plage utile.** Nathan fait remarquer que sur la carte d'entraînement (le plus de virages possible), on dépasse rarement 140 km/h : à la manette, il n'a atteint 170 km/h qu'une fois, et s'est crashé. La mesure doit donc être juste entre 0 et environ 145 km/h, pas jusqu'à 190. En reprenant les données de l'essai à 82 images/s (vue capot) dans cette plage seulement (26 s) :
+
+| Réglage | Images/s | Corrélation | Erreur moyenne |
+|---|---|---|---|
+| Actuel (bande 0,56–0,765, demi-résolution) | 16 | négative | 73 km/h |
+| Bande 0,55–0,65, pleine résolution | 41 | 0,19 | 49 km/h |
+| **Bande 0,55–0,65, pleine résolution** | **82** | **0,95** | **10 km/h** |
+
+Avec ce dernier réglage, vitesse estimée par tranche réelle : 5 (arrêt), 18 (3–30 km/h), 49 (30–60), 78 (60–90), 109 (90–115), 134 (115–145). **Le flux optique actuel suffit dans la plage utile, à condition de capturer environ 80 images/s.** La caméra capot peut être gardée.
+
+**Décision / suite :** mesurer la vitesse en tâche de fond à environ 80 images/s (l'IA continue de décider 15 fois par seconde), puis valider sur la carte à virages.
+
+### Étape 14 : compteur de vitesse par vision en tâche de fond, nouvelle calibration
+
+**Date :** 20/12/2026 · **Auteur :** Nathan (avec Claude)
+
+**Ce qui a été fait :**
+- **`SpeedEstimator`** (`rl/vision.py`) : la mesure de vitesse sort de `RoadAnalyzer` dans sa propre classe. Réglages de l'étape 13 : bande 0,55–0,65 en pleine résolution d'analyse (320 × 180), avec 60 lignes de marge autour (avec 12, l'erreur montait à 24 km/h), capot retiré, médiane des mesures sur les 0,2 dernières secondes.
+- **`SpeedMeter`** (`rl/windows_io.py`) : deux fils en tâche de fond. L'un capture la fenêtre du jeu le plus vite possible ; l'autre calcule la vitesse sur chaque image. `ScreenGrabber` s'appuie dessus : l'IA décide toujours 15 fois par seconde, reçoit la dernière image et lit la dernière vitesse mesurée.
+- **`calibrate.py`** : la phase « à fond » est remplacée par deux phases à vitesse stable (environ 50 et environ 100 km/h). Après chacune, on tape la vitesse lue au compteur du jeu. Le script en déduit l'échelle unités ↔ km/h (`units_per_kmh`) et vérifie que les deux phases donnent la même échelle. **Le compteur ne sert qu'à ce réglage, jamais pendant la conduite.** L'objectif de vitesse de la récompense (`speed_ref`) correspond maintenant à 130 km/h.
+- Un ancien `rl_calibration.json` (sans `speed_ref_kmh`) est considéré comme non calibré : il faut refaire `calibrate.py`.
+- `debug_vision.py` affiche la vitesse estimée en km/h et la cadence du compteur.
+- 4 nouveaux tests : vitesse fournie par le compteur, compteur en tâche de fond sur le simulateur, échelle tirée du compteur, ancien fichier de calibration.
+
+**Résultat :** 24/24 tests. Dans le vrai jeu, le compteur tourne à **82 captures et 82 mesures par seconde**, et il lit 0 voiture arrêtée. Sur les images de la ligne droite (étape 13), corrélation de 0,94 et erreur moyenne de 10 km/h entre 0 et 145 km/h ; le calcul prend 6,4 ms par image.
+
+**Premier essai en direct (après la nouvelle calibration de Nathan) :** sur la ligne droite, le script conduit aux flèches (accélère, roue libre, freine, réaccélère, freine). Il compare la vitesse lue par l'agent au compteur du jeu, lu toutes les 0,5 s (68 points, 0 à 145 km/h) : **corrélation 0,88, erreur moyenne 14 km/h**, sans biais d'ensemble (−1 km/h). Erreur moyenne par tranche : 8 km/h sous 50 km/h, 11 entre 50 et 100, 19 entre 100 et 125, 16 entre 125 et 150. Il y a des creux ponctuels : 62 km/h mesurés pour 121 réels quand une haie et des arbres passent dans la bande de mesure. Constat : la caméra utilisée pendant cet essai n'avait **pas de capot visible** (caméra plus basse), alors que la vision est réglée pour la caméra capot.
+
+**Autre changement :** la fenêtre du jeu est maintenant collée en haut à gauche de l'écran (`fenetre_jeu.POSITION = (0, 32)`), pour que Nathan voie le terminal pendant les essais.
+
+**Même essai avec la caméra capot** (69 points, 0 à 133 km/h) :
+
+| Caméra | Corrélation | Erreur moyenne | 100–125 km/h | Pire écart |
+|---|---|---|---|---|
+| Plus basse, sans capot | 0,88 | 14 km/h | 19 km/h | 63 km/h |
+| **Capot** | **0,94** | **10 km/h** | 13 km/h | 44 km/h |
+
+La caméra capot donne une mesure nettement meilleure, conforme aux images rejouées de l'étape 13. Il reste une légère sous-estimation vers 100–125 km/h (102 mesurés pour 112 réels en moyenne) et des creux ponctuels. `rl_calibration.json` n'a pas changé entre les deux essais (même échelle, fichier du 20/12 à 01:03).
+
+**Décision :** on garde la caméra capot.
+
+**Essai sur la carte à virages (caméra capot, Nathan à la manette, 90 s, compteur du jeu lu toutes les secondes, 52 à 152 km/h) : échec.** Corrélation 0,34 et erreur moyenne de 27 km/h ; la mesure sous-estime nettement au-dessus de 100 km/h (85 mesurés pour 111 réels entre 100 et 125 km/h, 99 pour 135 entre 125 et 150). Il y a aussi de gros écarts ponctuels : 14 km/h mesurés pour 114, 188 pour 152. La ligne droite ne montrait pas ce problème. Causes probables : la bande de mesure est juste sous l'horizon, où la correction de perspective divise par un très petit nombre. Le relief, qui fait monter et descendre toute l'image, y est fortement amplifié, et dans les virages, les arbres et les haies entrent dans la bande.
+
+**Suite :** refaire l'essai en gardant toutes les images (82 par seconde), puis rejouer plusieurs corrections hors du jeu. Exemples : séparer le mouvement dû au relief, identique sur toutes les lignes, de celui dû à la vitesse, qui dépend de la ligne ; ou mesurer plus bas, sur la route juste devant le capot.
+
+**Second essai sur la carte à virages, toutes les images gardées** (90 s, 7 303 images, Nathan à la manette, 67 à 146 km/h, moyenne de 107 km/h). Repère : répondre toujours « 107 km/h » donnerait une erreur moyenne de **14 km/h**. Une mesure utile doit faire mieux.
+
+| Variante rejouée (erreur après la meilleure mise à l'échelle) | Virages | Ligne droite |
+|---|---|---|
+| Code actuel (bande 0,55–0,65) | 29 km/h | 12 km/h |
+| Retirer le roulis (image qui penche dans les virages) | 26 | 15 |
+| Retirer le mouvement du décor lointain (tangage) | 23 | 11 |
+| Ajuster vitesse + relief sur plusieurs lignes | 23 à 77 | 17 à 55 |
+| Retirer ce qui reste fixe à l'écran, bande 0,60–0,70 | **18** | 13 |
+| Bandes plus basses (0,62–0,76), avec ou sans ce retrait | 32 à 73 | 25 à 93 |
+
+**Constats :**
+- Près de l'horizon, le sol ne défile que de **0,5 à 1,5 pixel par image** (image analysée de 320 × 180). Les bosses, les haies et l'herbe haute y pèsent donc beaucoup.
+- Plus bas, le défilement est plus grand, mais la mesure reste fausse, même après avoir retiré le grain fixe de l'asphalte.
+- La meilleure variante (18 km/h) fait encore moins bien que de répondre toujours la moyenne. **Le flux optique image par image, tel qu'il est, ne distingue pas 80 de 130 km/h sur la carte à virages.**
+
+**Décision / suite :** voir l'étape 15.
+
+### Étape 15 : mode « toujours à fond », l'IA apprend où freiner
+
+**Date :** 20/12/2026 · **Auteur :** Nathan (idée), Claude (code)
+
+**Idée de Nathan :** en conduite, on est presque toujours sur l'accélérateur, on le lâche quand on freine, et on freine surtout avant les virages. Pourquoi ne pas faire rouler la voiture toujours à fond et laisser l'IA apprendre où freiner ?
+
+**Pourquoi ça débloque le projet :** l'IA n'a pas besoin de connaître sa vitesse pour conduire, puisqu'elle voit les 4 dernières images. La mesure de vitesse ne servait qu'à la récompense, pour dire « va vite ». Si la voiture est à fond dès qu'elle ne freine pas, « aller vite » revient à « freiner le moins possible ». Or le frein est connu exactement : c'est l'IA qui le commande. La mesure de vitesse, peu fiable sur la carte à virages (étape 14), n'entre donc plus dans la récompense. Elle ne sert plus qu'à détecter la voiture arrêtée, ce qu'elle fait bien (elle lit 0 à l'arrêt).
+
+**Ce qui a été fait :**
+- **Réseau** (`rl/policy.py`) : en mode « toujours à fond », 2 sorties, direction et frein. La direction part du modèle supervisé ; le frein part presque de zéro (0,01), avec un petit bruit d'exploration (0,05).
+- **Pédales** (`rl/env.py`, `action_to_controls`) : frein au-dessus de 0,1, la voiture freine et lâche l'accélérateur ; sinon, accélérateur au maximum autorisé.
+- **Accélérateur maximum** (`EnvConfig.max_throttle`, `--max-throttle`) : 0,6 au départ, car le modèle supervisé a appris à tourner à 0,4 et, à fond, il irait bien plus vite que ce qu'il a vu. À monter ensuite à 0,8 puis à 1.
+- **Récompense** (`rl/reward.py`) : à chaque image, +1 × position sur la route (0 au bord), −2 × frein, et les mêmes punitions de sortie qu'avant. La vitesse mesurée ne compte plus, et le malus de lenteur disparaît.
+- **Journal** : nouvelle colonne `mean_brake` (frein moyen) et nouvelle courbe dans `progress.png`, pour régler l'équilibre. Si l'IA freine tout le temps, le frein ne coûte pas assez ; si elle ne freine jamais et sort dans les virages, il coûte trop.
+- L'ancien mode reste disponible avec `train_rl.py --mode vitesse`.
+- 3 nouveaux tests (pédales, récompense, entraînement complet sur le simulateur dans ce mode).
+
+**Résultat :** 27/27 tests ; `train_rl.py --sim` tourne de bout en bout dans ce mode. Pas encore essayé dans le vrai jeu.
+
+**Premier entraînement dans le jeu (carte à virages, accélérateur 0,6, manette virtuelle) :** il s'est bloqué après 3 mises à jour sur 5, toutes d'échauffement du critique (l'IA conduit alors comme le modèle supervisé).
+
+| Mise à jour | Récompense par image | Frein moyen | Épisodes (tous finis par une sortie de route) | Durée moyenne d'un épisode |
+|---|---|---|---|---|
+| 1 | 0,53 | 0,004 | 15 | 68 images (4,5 s) |
+| 2 | 0,68 | 0,005 | 9 | 101 images |
+| 3 | 0,75 | 0,004 | 7 | 136 images |
+
+**Blocage :** après une sortie, la voiture a été remise sur la route par R, mais la vision l'a jugée « hors route » 3 fois de suite, et l'entraînement s'est mis en pause. Cause : **la route à l'ombre était trop sombre pour la calibration.** Sa couleur correspondait parfaitement, mais sa luminosité (81 à 95) était sous le seuil de 90 calculé par `calibrate.py` : luminosité la plus sombre vue (environ 115, au soleil) moins 25. Une partie des sorties de route du tableau étaient donc probablement fausses.
+
+**Correction :** le seuil devient la moitié de la luminosité la plus sombre vue (`fit_road_color`), car c'est la couleur qui distingue l'herbe de la route. `rl_calibration.json` a été corrigé dans le même sens (`l_min` 90 → 57,5), sans refaire la calibration. Sur l'image du blocage, les deux zones de passage voient maintenant 100 % de route.
+
+**Second entraînement, après la correction (5 mises à jour, sans blocage) :**
+
+| Mise à jour | Récompense par image | Frein moyen | Sorties de route | Durée moyenne d'un épisode | Critique (variance expliquée) |
+|---|---|---|---|---|---|
+| 1 (échauffement) | 0,78 | 0,004 | 6 | 151 images (10 s) | 0,01 |
+| 2 (échauffement) | 0,81 | 0,005 | 3 | 250 | −0,03 |
+| 3 (échauffement) | 0,87 | 0,004 | 3 | 215 | 0,04 |
+| 4 (l'IA apprend) | 0,81 | 0,004 | 5 | 200 | 0,02 |
+| 5 (l'IA apprend) | 0,69 | 0,003 | 9 | 108 | 0,15 |
+
+**Constats :**
+- **La correction de la luminosité a marché** : 12 sorties en 3 mises à jour d'échauffement, contre 31 au premier essai, avec la même conduite. Plus aucun respawn refusé.
+- **L'IA ne freine jamais** : frein moyen de 0,004, sous le seuil de 0,1. Avec un bruit d'exploration de 0,05, le frein dépasse rarement ce seuil. Elle n'a donc presque jamais l'occasion de découvrir qu'un coup de frein avant un virage évite une sortie.
+- **Le critique ne sait pas encore juger les situations** : variance expliquée de 0,15 au mieux (1 = parfait). L'IA apprend donc à partir de jugements encore très bruités. La baisse aux mises à jour 4 et 5 peut venir de là, ou du simple hasard : 2 mises à jour, c'est trop peu pour conclure.
+
+**Réglages retenus :** échauffement du critique de 10 mises à jour (au lieu de 3) et bruit d'exploration du frein de 0,08 (au lieu de 0,05).
+
+**Troisième entraînement (40 mises à jour prévues), arrêté proprement après 6, toutes d'échauffement :** frein moyen de 0,02 (l'exploration fait maintenant freiner un peu) ; 3 à 14 sorties par mise à jour ; récompense par image entre 0,48 et 0,81 selon les portions de route. Le critique n'apprend pas encore : il explique entre 1 et 5 % des écarts de récompense. Session : `rl_runs/run_20261220_022040`, reprenable avec `--resume`.
+
+**Cause de l'arrêt (Nathan, touche Échap) :** l'IA restait coincée dans une **boucle de respawn**. Le respawn pose la voiture sur la voie de gauche. Dans un virage à gauche, le modèle braque comme depuis la voie de droite, et une roue part dans l'herbe. Au bout de 0,7 s, l'épisode s'arrête, R ramène la voiture au même endroit, et tout recommence. Couper l'épisode aussi vite empêchait aussi l'IA d'apprendre à se rattraper.
+
+**Changements :**
+- **Sortie de route en deux niveaux** : une roue dans l'herbe reste punie à chaque image, mais l'épisode ne s'arrête qu'après ~1,5 s ; les deux côtés dans l'herbe l'arrêtent après ~0,7 s.
+- **2 s de répit après chaque respawn** : pas de fin d'épisode pour sortie de route pendant ce temps, les punitions par image restant.
+- **Garde-fou anti-boucle** : après 3 épisodes de suite de moins de 3 s, l'entraînement se met en pause et demande d'avancer la voiture avec les flèches.
+- 28/28 tests, dont un pour le garde-fou.
+
+**Reprise (mises à jour 7 à 28, arrêt par une erreur à la 29) :**
+
+| Phase | Récompense par image | Sorties par mise à jour | Durée moyenne d'un épisode | Frein moyen | Critique (variance expliquée) |
+|---|---|---|---|---|---|
+| 7–10 (échauffement) | 0,65 | 2,3 | 478 images (32 s) | 0,019 | 0,01 |
+| 11–19 (l'IA apprend) | 0,72 | 1,8 | 478 | 0,018 | 0,04 |
+| 20–28 (l'IA apprend) | 0,72 | 1,9 | 521 | 0,019 | 0,09 |
+
+- **Les nouvelles règles marchent** : environ 2 sorties par mise à jour au lieu de 3 à 14, des épisodes de plus de 30 s, et plus aucune boucle de respawn. La baisse vient surtout des règles (on laisse l'IA se rattraper), pas encore de l'apprentissage.
+- **L'apprentissage reste faible** : la récompense passe de 0,65 à 0,72 (+10 %), mais elle varie de 0,62 à 0,82 d'une mise à jour à l'autre selon la route. L'IA ne s'est pas mise à freiner : le frein moyen de 0,02 ne vient que de l'exploration. Le critique progresse lentement (0,01 → 0,09). Meilleur modèle : mise à jour 24 (`model_rl.pth`, récompense 0,82).
+- **Arrêt** : après la mise à jour 28, un respawn a été refusé et l'entraînement s'est mis en pause. À la reprise, la capture d'écran a échoué (`BitBlt`). C'est typique d'un écran éteint ou verrouillé par la mise en veille de Windows pendant la pause.
+
+**Décision / suite :** `train_rl.py` et `play_rl.py` demandent maintenant à Windows de garder l'écran allumé (`windows_io.keep_awake`). Prochaine étape : Nathan regarde conduire `model_rl.pth` avec `play_rl.py`. Si le modèle ne s'est pas abîmé, on accélérera l'apprentissage de l'acteur.
+
+**Essai de `model_rl.pth` avec `play_rl.py` (Nathan) :** l'IA reste sur sa voie, se rattrape sur les petites sorties, ne zigzague pas et ne coupe pas les virages. Le modèle ne s'est donc pas abîmé. Mais à 0,6 d'accélérateur, elle sort encore assez souvent dans les virages, faute de freiner.
+
+**Pourquoi elle n'apprend pas à freiner :** l'exploration ne produisait que des coups de frein d'une image (1/15 s), trop courts pour ralentir la voiture. Le frein coûtait donc des points sans jamais éviter de sortie.
+
+**Nouveaux réglages :**
+- **Freinages d'exploration tenus** : le hasard ajouté au frein est gardé en moyenne 8 images (~0,5 s). Voir `trainer.ExplorationNoise` et `PPOConfig.brake_noise_hold_frames`.
+- **Frein moins cher** : `brake_weight` passe de 2 à 0,5. Freiner 1 s coûte alors 7,5 points, moins qu'une sortie (10 points, plus toute la conduite perdue ensuite).
+- **Apprentissage de l'acteur plus rapide** : taux de 3e-5 à 1e-4. À la reprise d'une session, ce sont les taux du réglage actuel qui s'appliquent, pas ceux de la sauvegarde.
+- 29/29 tests.
+
+**Suite :** reprise de la session à la mise à jour 28, jusqu'à 70.
+
+**Reprise ratée (0 image) :** `play_rl.py` tournait encore. Il pilotait lui aussi une manette virtuelle, et son Entrée (IA on/off) a mis l'entraînement en pause, car les deux programmes lisent le clavier de tout le PC. À retenir : un seul programme qui pilote le jeu à la fois.
+
+**Fenêtre de suivi en direct (demande de Nathan, `rl/dashboard.py`) :** une fenêtre à droite du jeu montre, à chaque image :
+- les commandes envoyées à la manette (direction, accélérateur, frein) ;
+- les points de l'image, détaillés, et le total de l'épisode, avec la raison de la fin du précédent ;
+- la part de route vue dans les zones de passage gauche et droite ;
+- une courbe des points des 10 dernières secondes.
+
+Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à l'entraînement, pour information) ; `--sans-suivi` la désactive. Le texte est dessiné avec Pillow pour avoir les accents, en environ 15 ms par image, dans un budget de 66 ms.
+
+**Session `run_20261220_104143` (mises à jour 29 à 62) :**
+- **31–34 : la meilleure passe**, avec 0 ou 1 sortie par mise à jour, une récompense jusqu'à 0,92 et un critique qui explique jusqu'à 52 % des écarts.
+- **35–55 : variable**, 1 à 6 sorties, plusieurs respawns refusés et une voiture coincée.
+- **56–62 : faussées.** La voiture était bloquée sur un pont (le modèle supervisé ne sait pas avancer sur les ponts) : vitesse nulle, une dizaine de fins « voiture arrêtée » par mise à jour. Mais le bonus « sur la route » restait donné à l'arrêt, donc la récompense montait à 0,94 : `model_rl.pth` a été écrasé par ces faux « meilleurs » modèles (mises à jour 56 et 61).
+- L'IA ne freine toujours pas d'elle-même (frein moyen 0,01–0,02).
+
+**Corrections :**
+- **Pas de points sans mouvement** : le bonus « sur la route » n'est donné que si la vitesse mesurée dépasse `stuck_speed`. La mesure de vitesse n'est pas fiable en km/h, mais elle l'est pour distinguer « arrêtée » de « roule ».
+- **Déblocage automatique (idée de Nathan)** : quand la voiture est coincée au même endroit, on coupe l'IA et on roule tout droit à fond pendant 15 s (`DrivingEnv.unstick`, `EnvConfig.unstick_seconds`), puis on reprend. La voiture peut finir dans l'herbe : la vision le détecte et l'épisode suivant commence normalement. Déclencheurs : 3 épisodes de suite de moins de 3 s, 3 fins « voiture arrêtée » de suite, ou un respawn refusé. La pause humaine ne reste qu'en dernier recours, si le respawn échoue encore après le déblocage.
+- **Une copie de l'IA à chaque mise à jour** (`rl_runs/<session>/policy_XXX.pth`), pour pouvoir revenir à n'importe quel moment, et option `--reset-best` pour oublier un meilleur score faux à la reprise.
+- 32/32 tests.
+
+**Suite :** reprise à la mise à jour 62 avec `--reset-best`, jusqu'à 100.
+
+**Session `run_20261220_113902` (mises à jour 63 à 100, 38 912 images) :**
+- **Le déblocage automatique marche** : 7 déblocages (sortie du pont, respawn refusé, boucles de respawn), la session est allée au bout sans intervention, à part une pause au tout début.
+- **Le critique apprend enfin** : il explique 30 à 49 % des écarts de récompense en fin de session, contre 10 % au début.
+- **La conduite ne progresse pas** : récompense par image autour de 0,65 en moyenne sur 81–100, environ 3 sorties par mise à jour, comme avant. Les mises à jour 71–72 ont été très mauvaises (12 à 18 sorties, vitesse presque nulle : voiture sans doute restée dans l'herbe après un déblocage).
+- **L'IA ne freine toujours pas** (frein moyen 0,01–0,03). Cause trouvée : l'exploration du frein est trop faible. Le frein moyen vaut 0,01 et le hasard a un écart-type de 0,08, donc il ne dépasse le seuil de 0,1 que sur environ 13 % des images, et seulement avec des freinages légers (0,1 à 0,25). L'IA n'essaie jamais un vrai freinage avant un virage, donc elle ne peut pas découvrir que ça évite la sortie.
+- Meilleur modèle : mise à jour 85 (récompense 0,82), dans `model_rl.pth` ; une copie de l'IA par mise à jour dans le dossier de la session.
+
+### Étape 16 : bilan du premier RL et préparation d'un nouveau départ
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (observations, décisions), Claude (analyse, code)
+
+**Observations de Nathan pendant l'entraînement :**
+- sorties surtout dans les virages serrés qui suivent une ligne droite ;
+- conduite plus erratique dans les forêts (ombres) ;
+- modèle perdu sur les ponts, rares dans le dataset ;
+- touche R trop rapide, alors que le modèle supervisé sait revenir sur la route.
+
+**Essai du modèle supervisé seul (`main.py`, accélérateur 0,4, fenêtre fixe), par Nathan :** il tourne très bien. La fenêtre de 1280 × 720 ne le gêne donc pas.
+
+**Analyse :**
+- Le délai avant respawn était trop court : dans les 208 clips de récupération, le retour prend 1,9 s en médiane et 2,8 s ou plus pour un clip sur dix, contre 0,7 s (deux côtés dans l'herbe) ou 1,5 s (un côté) accordés à l'IA.
+- R est aussi envoyé sans sortie de route : après chaque mise à jour et après 1 000 images.
+- Le frein de départ (0,01) est au bord de la sigmoïde, où la correction transmise au réseau est environ 25 fois plus faible qu'au milieu : cause probable, en plus de l'exploration trop légère, du frein jamais appris.
+- Ombres : sur la session de test, erreur de 0,039 à 0,041 sur les 25 % d'images les plus sombres, 0,024 à 0,031 sur les moyennes, mais 0,041 aussi sur les plus claires. Pas concluant.
+
+**Décision :** repartir de zéro pour le RL (depuis le modèle supervisé), car une partie de l'apprentissage a été faussée (points gagnés à l'arrêt, règles changées en route). Les anciennes sessions sont gardées. Plan : revoir les zones de vision ; enregistrer des clips (ponts, forêts, virages serrés) et réentraîner le supervisé ; corriger le frein et le choix du meilleur modèle ; figer les règles ; relancer.
+
+**Ce qui a été fait :**
+- **Fin d'épisode après ~4 s hors route** (60 images), avec un ou deux côtés dans l'herbe. La punition par image reste.
+- **`debug_vision.py`** : affichage à droite du jeu, cadre jaune montrant la bande vue par le réseau, touche F8 pour enregistrer une image brute et une image annotée dans `captures_vision/` (hors git).
+- 32/32 tests. Le nouveau délai n'a pas encore été essayé dans le jeu.
+- **Protection si une fenêtre recouvre le jeu** (la capture copie l'écran : l'IA verrait l'autre fenêtre). À chaque image, on demande à Windows quelle fenêtre se trouve sous 144 points de la zone de jeu (`fenetre_jeu.fenetre_par_dessus`). Si le jeu est recouvert, l'entraînement relâche les commandes, jette la collecte en cours et reprend seul quand le jeu est de nouveau visible et au premier plan. 34/34 tests.
+
+- **Zones revues sur 16 captures de Nathan** (forêt, glissières, clôtures en bois, muret ; pas de pont trouvé en plus de 20 min) :
+  - à l'ombre des forêts, la route est bien reconnue (89 à 100 % dans les deux zones) : les sorties y viennent plutôt de la conduite ;
+  - contre une glissière, le métal gris était pris pour de la route, et la voiture jugée « sur la route » ;
+  - la détection des barrières par couleur confondait le bois avec les arbres et l'herbe à l'ombre.
+- **Correction** (`vision.keep_widest_run`) : sur chaque ligne de l'image, seul le plus large morceau gris compte comme route. Les 5 captures contre une barrière sont maintenant toutes « hors route » (4 sur 5 avant), les 11 autres restent « sur la route ». Sur le dataset, « hors route » passe de 3,4 à 3,5 % en conduite normale et de 1,0 à 1,4 % en fin de clip de récupération.
+- **Détection des barrières supprimée** : toucher une barrière compte comme une sortie de route. Les deux zones de passage n'ont pas bougé. Deux captures servent de tests (`settings/capture_contre_*.png`). 36/36 tests.
+
+**Reste à vérifier :** les ponts, une seule roue dans l'herbe, les virages très serrés.
+
+**Préparation des nouveaux clips :**
+- **`recorder.py`** : catégorie choisie au lancement (`recuperation`, `foret`, `pont`), un dossier par catégorie, clip arrêté avec un bip d'alerte si une fenêtre recouvre le jeu.
+- **`train.py`** : part de chaque catégorie réglable (25 % récupération, 10 % forêt, 5 % pont, le reste en conduite normale), clips gardés pour le test dans chacune, comparaison ancien / nouveau modèle à la fin. Sans nouveaux clips, séparations et poids sont identiques à avant (vérifié).
+- **Pas de catégorie « virages serrés »** (Nathan) : le dataset en contient déjà, et le modèle les passe à 0,4. Les sorties venaient surtout de la vitesse à 0,6.
+
+**Constat sur le frein :** les 8 sessions de conduite contiennent 792 freinages (frein > 0,1 sur 16 % des images, 0,88 en moyenne environ quand on freine). Ces valeurs ne servent pas encore. Piste : les utiliser pour que l'IA sache déjà freiner au début du RL.
+
+**Essai : prédire nos freinages à partir de l'image** (hors du dépôt, sessions `152111` et `162035` gardées pour le test, une à la fois). AUC : 0,5 = hasard, 1 = parfait.
+
+| Réseau parti de `model.pth`, 10 passages | AUC toutes images | AUC juste avant l'appui | Freinages annoncés | Fausses alertes |
+|---|---|---|---|---|
+| 1 image | 0,71 à 0,73 | 0,59 à 0,64 | 29 à 40 % | 22 à 24 % |
+| 4 images sur 0,2 s (comme le RL) | 0,67 à 0,71 | 0,58 à 0,63 | 33 à 37 % | 19 à 27 % |
+| 4 images sur 0,6 s | 0,69 à 0,75 | 0,65 à 0,66 | 41 à 44 % | 22 % |
+
+- Il y a un signal, mais trop faible pour freiner à notre place : plus de la moitié des freinages manqués, et une fausse alerte sur cinq moments calmes. Contrôle : le même code prédit « tourne à droite » avec une AUC de 0,93.
+- Partis de zéro avec 30 passages, les réseaux donnent des résultats proches, mais instables avec 4 images (un réseau effondré). Un seul tirage au sort par réglage : les petits écarts du tableau ne prouvent rien.
+- **Nos freinages sont courts et forts** : 0,6 s en médiane, presque toujours sans gaz, un toutes les 3,7 s environ. L'exploration du RL, elle, n'essayait que des freinages légers (0,1 à 0,25).
+
+**Conclusion :** ne pas compter sur l'imitation seule pour le frein. S'inspirer plutôt de la forme de nos freinages (courts et forts) pour l'exploration du RL.
+
+**Frein « fort ou rien » pour le RL :** à chaque image, le réseau donne une chance de freiner (1,5 % au départ) et on tire au sort ; un freinage est tenu à 0,9 pendant 8 images (~0,5 s). Il remplace le frein progressif.
+
+**Mini-jeu d'essai** (hors du dépôt) : un signal apparaît dans l'image une seconde avant un « virage », et il faut freiner vraiment pour ne pas sortir. Vraie boucle d'entraînement, environ 15 virages par mise à jour.
+
+| Version | Virages réussis au départ | Après environ 25 mises à jour | Chance de freiner par image : virage / ligne droite |
+|---|---|---|---|
+| Ancien frein progressif | 0 sur 17 | 0 sur 17 | (force) 0,010 / 0,010 : rien appris |
+| Fort ou rien, même vitesse d'apprentissage que la direction (arrêté à 10) | 3 sur 16, 4 sur 17 | 4 sur 16, 5 sur 16 | 1,5 % / 1,5 % : rien appris |
+| **Fort ou rien, avec sa propre tête, 10 fois plus rapide** (2 essais) | 1 sur 16, 1 sur 17 | **14 sur 14, 17 sur 17** | **44 à 54 % / 0,1 à 0,4 %** |
+
+- Deux causes au frein jamais appris : des freinages trop faibles, et un apprentissage bien trop lent pour une sortie partie de zéro.
+- Les anciens modèles RL ne sont plus compatibles (refusés avec un message clair) ; on repart de zéro de toute façon. 38/38 tests.
+- **Limite :** dans le mini-jeu, le signal est évident et la direction ne compte pas. Le vrai jeu sera plus difficile. Rien n'a encore été essayé dans Slow Roads.
+
+**Choix du meilleur modèle :** `model_rl.pth` est maintenant gardé sur la récompense moyenne des 5 dernières mises à jour, au lieu d'une seule. Exemple dans la session 63–100 : la mise à jour 85 avait été choisie pour son score de 0,82, alors que ses voisines faisaient 0,54 à 0,74 ; c'était surtout une portion de route facile. Avec la moyenne, ce serait la 89 (0,70 en moyenne). Le journal et la courbe montrent aussi cette moyenne. 39/39 tests.
+
+**Clips de forêt et modèle candidat :** Nathan a enregistré 13 clips (1 546 images, 1 min 43), vérifiés un par un. Aucun pont trouvé en plus d'une heure de jeu : pas de clips de pont. Deux entraînements identiques, avec et sans les clips de forêt dans les lots :
+
+| Erreur de test (MSE) | Modèle actuel | Réentraîné sans la forêt (témoin) | **Réentraîné avec la forêt** |
+|---|---|---|---|
+| Conduite normale (5 477 images) | 0,0320 | 0,0305 | 0,0318 |
+| Récupération (722 images) | 0,1107 | 0,1113 | 0,1183 |
+| Forêt (402 images, 3 clips) | 0,0565 | 0,0600 | **0,0362** |
+
+- Erreur en forêt réduite de 36 %, et le témoin montre que cela vient bien des clips. La récupération est un peu moins bonne (+7 %) : écart à surveiller, peut-être dû au hasard (un seul entraînement par version).
+- Le test forêt est petit, et ses clips viennent des mêmes trajets que ceux de l'entraînement.
+- Le candidat est `model_foret.pth` (hors git) ; `model.pth` n'a pas changé. `main.py --model` permet de choisir. À comparer dans le jeu avant de remplacer.
+
+**Suite :** enregistrer des clips de forêt (et de ponts si on en trouve), puis réentraîner le modèle supervisé.
+
+### Étape 17 : troisième modèle supervisé, avec des clips de forêt
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (clips, essais dans le jeu), Claude (entraînement)
+
+**Ce qui a été fait :** le modèle réentraîné avec les 13 clips de forêt (chiffres et témoin à l'étape 16) devient `model.pth`. L'ancien est gardé sous `model_v2.pth` / `loss_v2.png`.
+
+**Pourquoi :** la conduite était plus erratique en forêt.
+
+**Résultat :** comparé dans le jeu par Nathan, le nouveau modèle est meilleur que l'ancien. Sur les images de test, il braque dans le bon sens 98 % du temps en conduite normale, 89 % en récupération et 100 % en forêt.
+
+**Décision / suite :** relancer le RL de zéro depuis ce modèle, avec les règles de l'étape 16, sans plus les changer pendant la session.
+
+**Essai court du RL (5 mises à jour, toutes d'échauffement, session `run_20261222_173604`) :** la chaîne complète tourne dans le vrai jeu.
+
+| Mise à jour | Note (points par image) | Freinages au hasard | Fins d'épisode |
+|---|---|---|---|
+| 1 | 0,74 | 15 | durée maximale |
+| 2 | 0,52 | 13 | 1 sortie |
+| 3 | 0,52 | 12 | 1 sortie |
+| 4 | 0,41 | 19 | 1 sortie, 1 voiture arrêtée |
+| 5 | 0,73 | 12 | durée maximale |
+
+- 3 sorties en 5 mises à jour, contre 2 à 3 *par* mise à jour avant. Cela vient des nouvelles règles et du nouveau modèle supervisé, pas du RL, qui n'a encore rien appris.
+- **Note corrigée :** à la limite de durée, les points futurs estimés par le critique étaient ajoutés à la note du journal, donc aussi au choix du meilleur modèle. L'apprentissage lui-même n'était pas touché. Nouvelle colonne `off_road_share` (part du temps hors route). 40/40 tests.
+- **Boucle de respawn observée par Nathan** (voiture arrêtée à la mise à jour 4) : le respawn pose toujours la voiture à gauche. Dans un virage à gauche où une barrière commence à gauche, elle braque aussitôt et se bloque contre le début de la barrière, et tout recommence.
+- **Protection anti-boucle corrigée :** un épisode compte comme « court » sous 8 s au lieu de 3 (depuis le délai de 4 s hors route, une sortie juste après le respawn n'était plus comptée), et le déblocage appuie d'abord sur R avant de rouler tout droit (sinon la voiture poussait dans la barrière). Les points et l'apprentissage ne changent pas. 42/42 tests, pas encore vu dans le jeu.
+
+### Étape 18 : longue session de RL, l'IA désapprend le frein
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (session, observations), Claude (analyse)
+
+**Ce qui a été fait :** RL de zéro depuis le troisième modèle supervisé, 100 mises à jour, règles inchangées pendant la session (`run_20261222_173604` puis `run_20261222_175411`).
+
+**Observé par Nathan :** la conduite se dégrade petit à petit. L'IA ne freine presque jamais, et jamais au bon endroit. Elle sort souvent, surtout à cause de la vitesse, et parfois elle arrête de tourner en plein virage.
+
+**Journal (moyennes par mise à jour, ~68 s de conduite) :**
+
+| Mises à jour | Note | Freinages | Sorties | Temps hors route |
+|---|---|---|---|---|
+| 1 à 10 (échauffement) | 0,67 | 14,2 | 0,5 | 9 % (6 à 10 seulement) |
+| 11 à 15 | 0,72 | 14,2 | 0 | 10 % |
+| 16 à 25 | 0,57 | 8,6 | 0,5 | 18 % |
+| 26 à 40 | 0,50 | 4,2 | 0,8 | 22 % |
+| 41 à 60 | 0,53 | 3,0 | 1,05 | 21 % |
+| 81 à 100 | 0,53 | 2,3 | 1,0 | 21 % |
+
+**Vérification hors du jeu, sur les images de test du supervisé :**
+
+| | Départ | Mise à jour 15 | Mise à jour 100 |
+|---|---|---|---|
+| Erreur de direction, conduite normale | 0,0318 | 0,0323 | 0,0363 |
+| Erreur de direction, forêt | 0,0362 | 0,0383 | 0,0524 |
+| Virages marqués où l'IA ne tourne presque pas | 1,8 % | 1,8 % | 2,6 % |
+| Chance de freiner, par image | 1,5 % | 0,9 % | 0,2 % |
+| ... aux moments où nous freinons | 1,5 % | 0,9 % | 0,2 % |
+
+- **Frein :** l'IA a appris « ne jamais freiner », partout pareil, au lieu de choisir où. Explication probable : un freinage coûte tout de suite environ 3,6 points, alors que la sortie évitée est rare et arrive plus tard. Au hasard, la plupart des freinages tombent en ligne droite et ne rapportent rien.
+- **Vitesse :** les sorties augmentent quand les freinages disparaissent. Les freinages au hasard ralentissaient sans doute assez la voiture pour l'aider (corrélation, pas une preuve).
+- **Direction :** abîmée surtout à la fin, en forêt. La hausse est trop petite sur ces images pour expliquer à elle seule les virages lâchés vus dans le jeu ; ces images viennent de notre conduite, pas des situations où l'IA se met.
+- `model_rl.pth` est la version de la mise à jour 15 : presque le modèle supervisé, avec des freinages au hasard. Ce n'est pas un progrès dû au RL.
+- Le mini-jeu de l'étape 16 était trop facile (virage annoncé par un signal évident) : sa réussite ne prédisait pas celle du vrai jeu.
+
+**Décision / suite (avec Nathan) :** ne pas prolonger cette session. Essayer d'abord une règle de vitesse sans apprentissage : `main.py --speed-rule` (`regle_vitesse.py`). Accélérateur à 0,6 en ligne droite, qui baisse jusqu'à 0,3 quand le modèle braque, et un seul coup de frein (0,9 pendant ~0,3 s) par virage serré. Limite : elle réagit au virage, elle ne l'anticipe pas. Premier essai dans le jeu (Nathan, 5 min) : 28 coups de frein et 11 sorties. Elle servira de référence à battre pour un RL plus simple (direction bloquée, vitesse seule à apprendre).
+
+**Comparaison dans le jeu (Nathan, 5 min par essai, même route) :**
+
+| Essai | Sorties | Virages serrés détectés |
+|---|---|---|
+| A. Règle avec frein (0,6 en ligne droite) | 11 | 28 |
+| B. Même règle sans frein (remarque de Nathan : ne changer qu'une chose à la fois) | 18 | 31 |
+| C. Accélérateur fixe à 0,4 | 6 | non mesuré |
+
+- Les sorties arrivent toujours aux mêmes endroits ; A et C en évitent une partie.
+- Le frein semble aider (A contre B), mais ne compense pas la vitesse prise en ligne droite (A contre C). Un seul essai de chaque : l'écart entre A et B, ou entre A et C, peut encore être en partie dû au hasard. À 5 min égales, A et B parcourent aussi sans doute plus de route que C.
+- Même à 0,4, le modèle supervisé sort 6 fois : la vitesse n'est peut-être pas la seule cause.
+- **Essai D, règle avec frein et 0,4 en ligne droite : 2 sorties en 5 min, le meilleur résultat.** Devient le réglage par défaut de `regle_vitesse.py`. Un seul essai : l'écart avec C (6 sorties) reste à confirmer.
+- **Explication de Nathan :** le volant n'est pas en cause. Dans nos enregistrements, la voiture ralentit avant de tourner ; le modèle reproduit ce braquage, qui ne suffit plus si elle arrive trop vite. Certaines sorties ont lieu en descente, où la voiture va trop vite quel que soit l'accélérateur.
+- **Vérifié dans nos enregistrements** (636 virages serrés, braquage au-dessus de 0,7) : environ 0,4 s avant ce seuil, nous freinons dans 30 % des cas, contre 14 % deux secondes avant, et l'accélérateur moyen passe de 0,64 à 0,44. Nous ralentissons donc avant le virage, alors que la règle ne freine qu'une fois le seuil atteint.
+- **Limite restante :** la règle ne connaît pas la vitesse, donc elle ne voit pas qu'une descente fait accélérer la voiture.
+
+**Peut-on prédire le virage qui arrive ? (essai hors du jeu, Claude)** Un réseau de la même forme que `model.pth` apprend, à partir d'une image, notre braquage maintenant et 0,3 / 0,5 / 0,8 / 1 s plus tard. Entraîné deux fois, testé chaque fois sur une session jamais vue (173 virages serrés humains en tout, braquage au-dessus de 0,7).
+
+| À environ 10 alertes par minute | Session du 25/10 15:21 | Session du 25/10 16:20 |
+|---|---|---|
+| Virages annoncés au moins 0,3 s avant : braquage de `model.pth` | 15 % | 26 % |
+| Virages annoncés au moins 0,3 s avant : prédiction à +0,5 s | **42 %** | **39 %** |
+| Virages détectés, même tard : `model.pth` / prédiction à +0,5 s | 75 % / 58 % | 75 % / 61 % |
+| Fausses alertes par minute : `model.pth` / prédiction à +0,5 s | 1,3 / 1,8 | 1,2 / 1,8 |
+
+- Corrélation avec notre vrai braquage 0,5 s plus tard : 0,79 et 0,77. Viser plus loin (1 s) n'annonce pas plus de virages.
+- La règle actuelle (seuil 0,7) n'annonce que 1 à 4 % des virages au moins 0,3 s avant : elle freine presque toujours après.
+- La seconde session a servi à entraîner `model.pth`, ce qui l'avantage un peu.
+- **Conclusion :** l'image permet d'anticiper une partie des virages, pas tous. À combiner avec le braquage actuel, pas à la place. Mesuré sur nos images de conduite, pas encore dans le jeu ; les descentes ne sont pas traitées.
+
+**Option `--anticipate` :** `train_virage.py` entraîne `model_virage.pth` (même réseau que `model.pth`, réponse : notre braquage 8 images plus tard, corrélation 0,78 sur la session de test). `model.pth` garde la direction. La règle suit le plus fort des deux braquages, actuel ou annoncé, et freine une fois par virage et par côté (seuil annoncé : 0,55).
+
+| Rejoué sur la session de test (67 virages serrés) | Règle actuelle | Avec anticipation |
+|---|---|---|
+| Coups de frein par minute | 3,5 | 8,5 |
+| Virages serrés freinés au moins 0,3 s avant | 1 % | 31 % |
+| Virages serrés freinés, en tout | 22 % | 63 % |
+| Coups de frein inutiles par minute | 0,2 | 0,8 |
+| Accélérateur moyen | 0,35 | 0,33 |
+
+Sans l'option, les coups de frein sont identiques à avant. Le seuil a été choisi sur cette même session : chiffres un peu optimistes. Pas encore essayé dans le jeu. Référence à battre : 2 sorties en 5 min. Nathan a vu lui-même, avec le frein, la voiture passer des endroits où elle sortait sans : l'effet du frein est considéré comme acquis.
+
+**Essai de `--anticipate` dans le jeu (Nathan, 5 min) : 2 sorties**, autant que sans, mais la voiture passe une descente où elle sortait dans tous les autres essais. En revanche, elle s'est arrêtée dans un virage en montée, car elle freinait trop (non compté comme une sortie).
+
+**Relance ajoutée à la règle :** si l'image ne change presque plus pendant 1 s (écart moyen sous 4 sur 255), la voiture accélère à 0,6 sans freiner pendant 2 s. En roulant, l'écart n'est jamais descendu sous 8 dans nos enregistrements ; une image fixe légèrement bruitée donne 1,3. Aucun enregistrement ne montre une vraie voiture arrêtée : à vérifier dans le jeu. La relance répare l'arrêt, elle n'empêche pas de trop ralentir en montée.
+
+**Relance vérifiée dans le jeu par Nathan : elle marche.**
+
+### Étape 19 : préparer un modèle qui estime la vitesse à l'image
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (décision), Claude (code)
+
+**Pourquoi :** la règle de vitesse ne connaît ni la pente ni la vitesse. Elle freine donc trop en montée, et parfois pas assez en descente.
+
+**Ce qui a été fait :** `enregistrer_vitesse.py` enregistre la route à ~80 images/s (en gris, bande de 320 × 52 pixels, au-dessus du compteur) et la vitesse affichée par le jeu, lue 15 fois par seconde par `compteur_jeu.py`. Le compteur ne sert que de réponse pendant l'enregistrement : conforme à la décision de l'étape 13, la vitesse viendra de l'image pendant la conduite.
+
+**Pourquoi un modèle appris, alors que le défilement du sol a échoué (étape 14) :** le calcul du défilement supposait un sol plat et se trompait avec le relief, les haies et les virages. Un modèle entraîné avec la bonne réponse peut apprendre à en tenir compte. Ce n'est pas garanti.
+
+**Résultat :** lecteur testé sur les images du compteur gardées le 20/12 (0 à 184 km/h) : 78 lectures sur 78 justes, vérifiées à l'œil sur une première version ; la version finale refuse en plus environ 5 % des images quand elle hésite. 5 tests. Enregistreur essayé avec un jeu et une manette simulés seulement.
+
+**Repère à battre :** sur la carte à virages, répondre toujours la moyenne donnait 14 km/h d'erreur, et la meilleure mesure par défilement 18 km/h (étape 14).
+
+**Suite :** Nathan enregistre 15 à 20 min, puis entraînement et test sur des sessions jamais vues.
+
+**Enregistrements (Nathan) :** 6 sessions, 26 min, 0 à 173 km/h, 79 images/s. Le lecteur se trompe parfois (« 97 » lu « 7 »), jusqu'à deux ou trois fois de suite : les lectures à plus de 10 km/h de la médiane voisine sont maintenant retirées (`drop_misreadings`). 6 tests.
+
+**Premier entraînement (essai hors du jeu) :** chaque ligne est entraînée sur 5 sessions et testée sur la sixième, jamais vue. Erreur moyenne en km/h, après lissage (médiane de 8 estimations, ~0,5 s) :
+
+| Entrée du modèle | Session de test 22:22 | Session de test 22:27 |
+|---|---|---|
+| Répondre toujours la moyenne | 34,2 | 23,4 |
+| 1 seule image | 32,3 | 24,6 |
+| 4 images sur 0,04 s | **6,7** | **4,4** |
+| 5 images sur 0,1 s | 6,7 | 4,6 |
+
+- **Réussite :** corrélation de 0,98 avec le compteur. 9 fois sur 10, l'erreur lissée est sous 14 et 10 km/h.
+- Une seule image ne donne presque rien : le modèle lit bien le mouvement, il ne devine pas la vitesse d'après le décor.
+- Au-dessus de 120 km/h, il sous-estime de 3 à 9 km/h ; près de l'arrêt, il surestime de 4 à 9 km/h.
+- Les sessions de test viennent du même soir et du même type de carte. Pas encore essayé en direct dans le jeu.
+
+**Modèle final et option `--target-speed` :**
+- `train_vitesse.py` entraîne `model_vitesse.pth` (5 sessions, test sur celle de 22:27) : **3,0 km/h d'erreur moyenne**, 9 fois sur 10 sous 6 km/h, avec le lissage utilisé en conduite. Le réseau prédit un défilement, divisé par la durée réelle entre les images : avec une image sur deux, l'erreur reste à 3,8 km/h.
+- `vitesse_visee.py` : 110 km/h en ligne droite, 85 en virage serré (actuel ou annoncé par `model_virage.pth`). Plus lent que la cible, la voiture accélère ; plus rapide, elle lève le pied, puis freine au-delà de 8 km/h d'excès. Si la vitesse est inconnue, l'ancienne règle prend le relais.
+- Valeurs de départ tirées des enregistrements : en virage serré, Nathan roule surtout entre 85 et 115 km/h ; 0,45 d'accélérateur tient ~100 km/h ; lever le pied fait perdre ~7 km/h par seconde, freiner à 0,9 environ 30.
+- 6 tests, dont une voiture simplifiée en montée et en descente, et le modèle en direct sur un enregistrement rejoué. `main.py` a tourné en entier avec un jeu simulé. **Pas encore essayé dans le vrai jeu.** Référence à battre : 2 sorties en 5 min.
+
+**Premier essai de `--target-speed` dans le jeu (Nathan, 5 min) : 9 sorties**, contre 2 pour `--speed-rule --anticipate`. La voiture va trop vite et freine trop tard, ou pas du tout. Analyse des 303 lignes du terminal :
+- **Vitesses visées trop hautes (110 / 85) :** en simulation, elle aborde les virages serrés vers 92 km/h, contre 60 pour la version à 2 sorties. Nathan les prend entre 85 et 115, mais il voit le virage bien plus tôt que l'IA.
+- **À-coups :** la vitesse visée varie de plus de 10 km/h en une seconde dans 35 % des cas ; la voiture accélère à 0,8 un tiers du temps, puis doit freiner.
+- **Estimations impossibles :** quelques pics d'une seconde (91, 194, 93 km/h), souvent juste avant une chute de vitesse. Cause pas encore connue (peut-être la voiture déjà dans l'herbe).
+
+**Corrections :** 80 km/h en ligne droite et 60 en virage serré ; la vitesse visée remonte de 10 km/h par seconde au plus ; une hausse impossible de l'estimation est limitée ; chaque essai est noté image par image dans `journaux/` (gitignoré), et F9 signale une sortie. À essayer dans le jeu ; ensuite, remonter les vitesses par petits pas.
+
+**Second essai dans le jeu (Nathan, 5,6 min, environ 6,5 km) : aucune sortie.** La voiture passe même la descente qui provoquait 3 à 4 sorties dans certains essais. C'est le meilleur résultat du projet.
+
+| Journal de l'essai | |
+|---|---|
+| Vitesse moyenne / maximale (99 % du temps en dessous) | 69 / 81 km/h |
+| Vitesse dans les virages serrés (braquage au-dessus de 0,6) | 65 km/h |
+| Coups de frein | 15 par minute, 8 % du temps |
+| Estimations impossibles | aucune |
+
+- Aucun pic de vitesse impossible cette fois, alors que la voiture n'a pas quitté la route : cela va dans le sens de pics dus à l'herbe, sans le prouver.
+- Un seul essai. Les vitesses en km/h viennent de l'estimation à l'image, pas du compteur.
+- **Suite :** remonter les vitesses visées par petits pas (85 / 65, puis 90 / 70) jusqu'à trouver la limite.
+
+---
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
-- **Ce qui marche :** le modèle supervisé (second modèle, `model.pth`) suit la route seul avec un accélérateur fixe.
-- **En cours :** valider le module RL dans le vrai jeu, sur la branche `rl`.
+- **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
+- **En cours :** remonter les vitesses visées par petits pas. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
+- **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. vérifier la vision en conduisant (`debug_vision.py`) ;
-  2. calibrer la couleur de la route et l'échelle de vitesse (`calibrate.py`) ;
-  3. vérifier le bouton de respawn ;
-  4. lancer un court entraînement RL (`train_rl.py --updates 5`) en surveillant la voiture, puis ajuster les récompenses.
+  1. remonter les vitesses visées par petits pas (`vitesse_visee.py`), et confirmer sur d'autres routes ;
+  2. décider si un RL qui n'apprend que la vitesse visée, direction bloquée, vaut la peine : il devra faire mieux que cette règle ;
+  3. vérifier la vision sur les ponts dès qu'on en trouve un.
+- **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
 
 ---

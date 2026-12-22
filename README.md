@@ -105,10 +105,16 @@ uv run python -c "import torch; print(torch.cuda.is_available())"
 
 ### Préparer le jeu
 
-1. Ouvrez [slowroads.io](https://slowroads.io) dans le navigateur.
-2. Passez en **vrai plein écran** avec F11.
-3. Utilisez les mêmes réglages et la **même caméra** que pendant l'enregistrement. Les captures du dossier `settings/` servent de référence.
-4. Mettez le jeu sur l'**écran principal**, celui que le programme capture.
+On utilise la version **Steam** de Slow Roads. Toutes les captures se font dans une **fenêtre de jeu de taille fixe, 1280 × 720**, pour avoir exactement le même cadrage sur tous les PC (voir `HISTORIQUE.md`, étapes 10 et 11).
+
+```powershell
+uv run python lancer_jeu.py
+```
+
+1. Le script lance le jeu par Steam s'il n'est pas ouvert, le passe en fenêtré (F11), puis place la fenêtre : zone de jeu de **1280 × 720**, centrée sur l'écran. Il s'arrête avec une erreur s'il n'y arrive pas.
+2. **Cliquez sur le jeu** pour lui donner la main (manette virtuelle, touche R de respawn).
+3. Utilisez les mêmes réglages que pendant l'enregistrement (printemps, plein jour, soleil) et la **caméra capot**, celle du dataset. Référence : `settings/capture_capot_2026-12-19_1280x720.png` (les autres captures de `settings/` montrent les menus de réglage). Si la voiture ne réagit pas, resélectionnez la manette dans le jeu, ou réassignez les commandes avec le mode manuel de `main.py`.
+4. Ne déplacez pas, ne redimensionnez pas et ne cachez pas la fenêtre : on capture les pixels de l'écran à son emplacement. `recorder.py`, `main.py` et les scripts du RL refusent de démarrer si la zone de jeu ne fait pas 1280 × 720.
 
 ### Faire conduire l'IA
 
@@ -131,6 +137,9 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 - **Manette physique :** éteignez-la, sinon le jeu risque de la lire à la place de la manette virtuelle.
 - **Pendant la conduite :** gardez une main sur Entrée. Si la voiture part dans l'herbe, un appui vous rend immédiatement le contrôle.
 - **Vitesse :** elle se règle avec `THROTTLE`, en haut de `main.py`, réglé à `0.4`. Une vitesse plus basse facilite les virages.
+- **Vitesse variable (à l'essai) :** `uv run python main.py --speed-rule` roule à 0,4 en ligne droite, ralentit quand le modèle braque et donne un coup de frein dans les virages serrés. Réglages dans `regle_vitesse.py`.
+- **Anticiper les virages (à l'essai) :** ajoutez `--anticipate` à `--speed-rule`. Un second modèle, `model_virage.pth`, annonce le braquage dans environ 0,5 s et la voiture ralentit plus tôt. Il ne touche pas à la direction. Pour le réentraîner : `uv run python train_virage.py`.
+- **Viser une vitesse (à l'essai) :** `uv run python main.py --target-speed`. Un troisième modèle, `model_vitesse.pth`, estime la vitesse à l'image. La voiture vise 80 km/h en ligne droite et 60 km/h en virage serré (à remonter petit à petit) : elle accélère en montée et freine en descente. Réglages dans `vitesse_visee.py`. Ne pas combiner avec `--speed-rule`. Chaque essai est noté dans `journaux/` ; F9 signale une sortie de route.
 - **`Lag detected` :** si ce message s'affiche souvent, la machine n'arrive pas à tenir les 15 images/s. Fermez les autres applications.
 
 ### Enregistrer de nouvelles données
@@ -138,16 +147,19 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 Branchez une manette PS4, puis lancez :
 
 ```powershell
-uv run python recorder.py
+uv run python recorder.py foret
 ```
+
+La catégorie est `recuperation`, `foret` ou `pont` (sans argument, le programme la demande). Chacune a son dossier (`dataset/recovery`, `dataset/foret`, `dataset/pont`) et son poids dans l'entraînement.
 
 | Action | Effet |
 |---|---|
 | **Carré** | Démarre un clip, avec 2 bips aigus |
 | **Carré** à nouveau | Arrête le clip, avec 1 long bip grave |
+| Une fenêtre recouvre le jeu | Le clip s'arrête, avec 3 bips aigus rapides ; ce qui précède est gardé |
 | `Ctrl+C` | Quitte le programme |
 
-Seul ce qui se passe entre deux appuis sur carré est enregistré. Chaque clip est sauvegardé dans son propre dossier : `dataset/recovery/run_<date>_<heure>/`. Un clip raté se supprime simplement en effaçant son dossier.
+Seul ce qui se passe entre deux appuis sur carré est enregistré. Chaque clip est sauvegardé dans son propre dossier : `run_<date>_<heure>/`, dans celui de sa catégorie. Un clip raté se supprime simplement en effaçant son dossier.
 
 Pour vérifier que la manette est bien lue :
 
@@ -171,13 +183,16 @@ Le dataset **n'est pas sur GitHub**, car il est trop volumineux (environ 420 Mo)
 
 ```
 dataset/
-├── dataset/                      conduite normale
+├── driving/                      conduite normale
 │   ├── run_20261007_164612/
 │   ├── run_20261025_145602/
 │   └── ...                       8 sessions
-└── recovery/                     clips de récupération
-    ├── run_20261102_213727/
-    └── ...                       128 clips
+├── recovery/                     clips de récupération
+│   ├── run_20261102_213727/
+│   └── ...                       208 clips
+└── foret/                        clips de conduite en forêt
+    ├── run_20261222_155231/
+    └── ...                       13 clips
 ```
 
 Il n'est nécessaire que pour **réentraîner** : `model.pth` suffit pour faire conduire l'IA.
@@ -218,7 +233,9 @@ Seule la colonne `steering` sert à l'entraînement pour l'instant.
 | **Durée par enregistrement** | 1 à 10 minutes | 1 à 5 secondes |
 | **Répartition** | — | Moitié depuis la droite, moitié depuis la gauche |
 
-**Au total : 52 142 images**, de 128 × 72 pixels.
+S'y ajoutent 80 clips de récupération ciblés sur les lignes de bord (05/11/2026) et 13 clips de forêt (1 546 images, 22/12/2026).
+
+**Au total : 55 445 images**, de 128 × 72 pixels.
 
 ### Pourquoi des clips de récupération ?
 
@@ -240,8 +257,8 @@ Une image change de forme plusieurs fois avant d'arriver au réseau :
 
 | Étape | Forme | Ce qui se passe |
 |---|---|---|
-| Capture d'écran (`mss`) | hauteur × largeur × 4 | Pixels bruts de l'écran, en couleurs BGRA |
-| `recorder.py` ou `main.py` | 72 × 128 × 3 | Suppression du canal de transparence et réduction en 128 × 72. C'est ce format qui est enregistré en JPG |
+| Capture de la fenêtre du jeu (`fenetre_jeu.CaptureJeu`, avec `mss`) | 720 × 1280 × 3 | Pixels de la zone de jeu seule, en 16:9, couleurs BGR (canal de transparence retiré) |
+| `recorder.py` ou `main.py` | 72 × 128 × 3 | Réduction en 128 × 72. C'est ce format qui est enregistré en JPG |
 | `process_frame` (`processing.py`) | 27 × 128 × 3 | Retire 26 lignes en haut (le ciel) et 19 en bas (le capot), passe les couleurs en YUV et ramène les valeurs entre 0 et 1 |
 | `train.py` ou `main.py` | 3 × 27 × 128 | Format attendu par PyTorch : les canaux de couleur passent en premier |
 | Lot d'entraînement | 128 × 3 × 27 × 128 | 128 images traitées en même temps |
@@ -322,14 +339,17 @@ Une partie des données est mise de côté et **jamais montrée au modèle penda
 
 - **Conduite normale :** toute la session `run_20261025_152111`.
 - **Récupération :** 1 clip sur 10.
+- **Forêt et pont :** 1 clip sur 5, dès qu'il y en a (au moins 2 clips par catégorie).
 
-Cela donne **46 139 images d'entraînement et 6 003 images de test**.
+Cela donne **48 844 images d'entraînement et 6 601 images de test**.
 
 On sépare **par session entière**, et non image par image. Deux images consécutives sont presque identiques : si l'une était en entraînement et sa voisine en test, le test serait trop facile, et le score trompeur.
 
 ### 4. Rééquilibrer
 
 Les clips de récupération ne représentent qu'environ 8 % des images. Un `WeightedRandomSampler` les tire plus souvent, pour qu'ils pèsent **25 % de chaque lot**. Le modèle apprend ainsi vraiment à revenir sur la route.
+
+Les clips de forêt (10 %) et de pont (5 %) sont traités de la même façon ; la conduite normale prend le reste. Une catégorie sans clip est ignorée. `train.py` affiche combien de fois chaque image est vue par epoch : si ce nombre est élevé (au-delà de 5 environ), il faut plus de clips, sinon le modèle les apprend par cœur. À la fin, il compare l'ancien et le nouveau modèle, catégorie par catégorie, sur les mêmes images de test.
 
 ### 5. Augmenter les données
 
@@ -376,7 +396,7 @@ Ils sont en haut de `train.py` :
 | `BATCH_SIZE` | 128 | Nombre d'images par lot |
 | `LEARNING_RATE` | 0.001 | Taille des ajustements à chaque étape |
 | `SMOOTHING_WINDOW` | 5 | Nombre d'images de la moyenne glissante |
-| `RECOVERY_SHARE` | 0.25 | Part des clips de récupération dans chaque lot |
+| `CATEGORIES` | 0.25 / 0.10 / 0.05 | Dossier, part de chaque lot (récupération / forêt / pont) et part gardée pour le test |
 
 ---
 
@@ -393,8 +413,9 @@ L'écart entre les deux montre que le modèle commence à **apprendre par cœur*
 
 | Données de test | Erreur du modèle (MSE) | Erreur si on ne tournait jamais | Bon sens de braquage* |
 |---|---|---|---|
-| Conduite normale (5 477 images) | **0,034** | 0,167 | **98 %** |
-| Récupération (526 images) | **0,125** | 0,290 | **89 %** |
+| Conduite normale (5 477 images) | **0,032** | 0,167 | **98 %** |
+| Récupération (722 images) | **0,118** | 0,289 | **89 %** |
+| Forêt (402 images) | **0,036** | 0,113 | **100 %** |
 
 *\*Sur les images où le conducteur braquait nettement, au-delà de ±0,3.*
 
@@ -411,21 +432,28 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 
 | Fichier | Rôle |
 |---|---|
-| `rl/` | **Apprentissage par renforcement** : vision (route, barrières, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
+| `rl/` | **Apprentissage par renforcement** : vision (route, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
 | `train_rl.py` | **Entraînement par renforcement** à partir de `model.pth` |
 | `play_rl.py` | **Conduite par le modèle RL** (équivalent de `main.py`, avec accélérateur et frein) |
 | `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant `train_rl.py` |
-| `debug_vision.py` | **Affiche ce que la vision détecte** (route, barrières, vitesse), pour vérifier et régler |
+| `debug_vision.py` | **Affiche ce que la vision détecte** (route, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
 | `tests/test_rl.py` | **Tests** du module RL, sans avoir besoin du jeu |
 | `HISTORIQUE.md` | **Historique du projet** étape par étape, à compléter à chaque étape importante |
 | `RECAP_RL.txt` | **Récapitulatif technique** de tout ce qui a été ajouté pour le RL, écrit pour être lu par une IA |
 | `model_rl.pth` | **Modèle RL** (créé par `train_rl.py`) |
 | `main.py` | **Conduite par l'IA** : capture l'écran, prédit la direction et commande la manette virtuelle. Contient aussi le mode manuel aux flèches |
+| `regle_vitesse.py` | Règle de vitesse simple, sans apprentissage, utilisée par `main.py --speed-rule` |
+| `train_virage.py` | Entraîne `model_virage.pth`, qui annonce les virages pour `main.py --speed-rule --anticipate` |
+| `enregistrer_vitesse.py` | Enregistre la route (~80 images/s, en gris) et la vitesse du compteur du jeu dans `dataset/vitesse/`, pour entraîner plus tard un modèle qui estime la vitesse à l'image |
+| `compteur_jeu.py` | Lit le compteur du jeu (touche U). Seulement pour l'enregistrement, jamais pendant la conduite |
+| `train_vitesse.py` | Entraîne `model_vitesse.pth` avec les sessions de `dataset/vitesse/` |
+| `vitesse_image.py` | Le modèle de vitesse, et la capture en continu qui l'alimente pendant la conduite |
+| `vitesse_visee.py` | Règle de `main.py --target-speed` : vitesse à viser selon le virage, et pédales pour la tenir |
 | `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
 | `train.py` | **Entraînement** du modèle |
 | `model.py` | **Architecture** du réseau de neurones |
 | `processing.py` | **Préparation des images** (crop, YUV, normalisation), commune à l'entraînement et à la conduite |
-| `model.pth` | **Modèle entraîné** : les paramètres appris |
+| `model.pth` | **Modèle entraîné** : les paramètres appris (`model_v1.pth`, `model_v2.pth` : les versions précédentes) |
 | `loss.png` | **Courbe d'apprentissage** du dernier entraînement |
 | `test.py` | Affiche les valeurs de la manette PS4, pour vérifier qu'elle est bien lue |
 | `simulation.py` | Premier test de la manette virtuelle, qui envoie de faux mouvements au jeu |
@@ -476,41 +504,61 @@ En apprentissage supervisé, le modèle imite un conducteur. Ici l'agent **condu
 
 Tout est calculé **à partir de l'image seule**, sans jamais lire les données internes du jeu, pour que la méthode reste applicable à n'importe quel jeu de course.
 
+### Mode « toujours à fond » (par défaut)
+
+Idée de Nathan : en conduite, on est presque toujours sur l'accélérateur, et on freine surtout avant les virages. La voiture **accélère donc en permanence**, et l'agent ne commande que **la direction et le frein**. Quand il freine, l'accélérateur est relâché.
+
+L'avantage : plus besoin de mesurer la vitesse pour la récompense. Puisque la voiture est à fond dès qu'elle ne freine pas, aller vite revient à **freiner le moins possible**, et le frein est connu exactement. L'agent doit trouver le compromis : freiner juste assez avant les virages pour ne pas sortir.
+
+Le frein est **« fort ou rien »** : à chaque image, le réseau donne une chance de freiner et on tire au sort. Si c'est oui, la voiture freine à 0,9 pendant environ 0,5 s (`EnvConfig.brake_force`, `brake_hold_frames`), comme dans nos propres freinages. Le RL augmente cette chance là où freiner évite une sortie. Le frein a sa propre petite tête de réseau, qui apprend plus vite que la direction (`PPOConfig.brake_lr`). Les modèles d'avant le 22/12/2026, à frein progressif, ne sont plus compatibles.
+
+L'accélérateur maximum commence à **0,6** (`--max-throttle`), car le modèle supervisé a appris à tourner à 0,4. On le monte ensuite à 0,8 puis à 1 quand l'agent s'en sort. L'ancien mode, où l'agent commande aussi l'accélérateur et est récompensé par la vitesse mesurée, reste disponible avec `--mode vitesse`.
+
 ### Récompenses et punitions
 
 | Situation | Signal | Comment elle est détectée |
 |---|---|---|
-| Conduite rapide sur la route | Récompense | Vitesse estimée, multipliée par la qualité de position sur la route |
-| Conduite trop lente | Malus | Vitesse estimée sous 25 % de la vitesse maximale |
-| Sortie de route | Punition à chaque image, puis fin de l'épisode après ~0,7 s | La couleur de l'asphalte disparaît à côté des roues |
-| Barrière touchée | Punition plus forte, puis fin de l'épisode | Pixels sombres et bruns (le bois) juste à côté de la voiture |
+| Bien sur la route | Récompense à chaque image (mode « toujours à fond ») | Qualité de position sur la route (rien au bord) |
+| Freinage | Malus proportionnel au frein (mode « toujours à fond ») | Frein commandé par l'agent |
+| Conduite rapide sur la route | Récompense (mode « vitesse ») | Vitesse estimée, multipliée par la qualité de position sur la route |
+| Conduite trop lente | Malus (mode « vitesse ») | Vitesse estimée sous 25 % de la vitesse maximale |
+| Sortie de route | Punition à chaque image, puis fin de l'épisode après ~4 s sans revenir sur la route | La couleur de l'asphalte disparaît dans une des deux zones de passage (la chaussée juste devant le capot, là où passeront les côtés de la voiture) |
+| Barrière touchée | Comme une sortie de route | Pas de détection à part : une barrière est toujours vue hors de la chaussée. Sur chaque ligne de l'image, seul le plus large morceau gris compte comme route, ce qui écarte glissières et murets |
 | Voiture à l'arrêt ~3 s | Fin de l'épisode | Vitesse estimée proche de zéro |
 
-La **vitesse** vient du défilement du sol d'une image à l'autre (flux optique), pas du compteur du jeu : le compteur est différent dans chaque jeu, alors que le mouvement de la route se voit partout. Pour cela, le modèle reçoit **les 4 dernières images** empilées au lieu d'une seule.
+La **vitesse** vient du défilement du sol d'une image à l'autre (flux optique), pas du compteur du jeu : le compteur est différent dans chaque jeu, alors que le mouvement de la route se voit partout. À 15 images par seconde, le sol bouge trop entre deux images pour être suivi. Un **compteur par vision** tourne donc en tâche de fond (`SpeedMeter`, dans `rl/windows_io.py`) : il capture et mesure environ 80 fois par seconde, et l'agent lit la dernière valeur à chaque décision. Le compteur du jeu ne sert qu'une fois, pendant `calibrate.py`, pour convertir la mesure en km/h. Cette mesure est fiable en ligne droite mais pas sur une carte à virages : en mode « toujours à fond », elle ne sert qu'à détecter la voiture arrêtée. Le modèle reçoit aussi **les 4 dernières images** empilées au lieu d'une seule, pour percevoir le mouvement.
 
-Tous les poids de récompense sont dans `RewardConfig` (`rl/config.py`). C'est là qu'on règle l'équilibre : si la vitesse rapporte trop l'agent prend des risques, si les sorties coûtent trop il n'ose plus accélérer.
+Tous les poids de récompense sont dans `RewardConfig` (`rl/config.py`). C'est là qu'on règle l'équilibre. En mode « toujours à fond » : si le frein coûte trop peu (`brake_weight`), l'agent freine par prudence et roule au pas ; s'il coûte trop cher, il ne freine jamais et sort dans les virages. Le frein moyen est suivi dans `rl_runs/<session>/progress.png`.
+
+`model_rl.pth` est la version de l'agent gardée quand la récompense moyenne des 5 dernières mises à jour bat son record (`PPOConfig.best_window`). Toutes les versions restent dans `rl_runs/<session>/policy_XXX.pth`.
 
 ### Du modèle supervisé à l'agent RL
 
-Le réseau garde la même architecture, avec deux changements : la première couche reçoit 4 images (12 canaux au lieu de 3), et il a trois sorties (direction, accélérateur, frein). Les poids de `model.pth` sont copiés pour l'image courante et mis à **zéro** pour les images passées : au départ, l'agent donne **exactement la même direction que le modèle supervisé** (vérifié par un test). Ensuite l'algorithme PPO l'améliore. Un second réseau, le *critique*, apprend à juger les situations ; il s'entraîne seul pendant les 3 premières mises à jour pour ne pas dégrader l'acteur.
+Le réseau garde la même architecture, avec deux changements : la première couche reçoit 4 images (12 canaux au lieu de 3), et il a deux sorties en mode « toujours à fond » (direction, chance de freiner), trois en mode « vitesse » (direction, accélérateur, frein). Les poids de `model.pth` sont copiés pour l'image courante et mis à **zéro** pour les images passées : au départ, l'agent donne **exactement la même direction que le modèle supervisé** (vérifié par un test). Ensuite l'algorithme PPO l'améliore. Un second réseau, le *critique*, apprend à juger les situations ; il s'entraîne seul pendant les 3 premières mises à jour pour ne pas dégrader l'acteur.
 
-Après une sortie de route, la voiture est **replacée automatiquement** avec le bouton de respawn du jeu (Triangle de la manette = Y de la manette virtuelle), puis la vision vérifie qu'elle est bien revenue sur la route. L'agent peut donc s'entraîner longtemps sans surveillance.
+Après une sortie de route, la voiture est **replacée automatiquement** avec la touche de respawn du jeu (**R** au clavier ; le jeu doit avoir la main), puis la vision vérifie qu'elle est bien revenue sur la route. L'agent peut donc s'entraîner longtemps sans surveillance.
 
 ### Mise en route
 
 ```
+uv run python lancer_jeu.py       # 0. Ouvrir le jeu dans la fenêtre fixe 1280 × 720, puis cliquer dessus
 uv run python debug_vision.py     # 1. Vérifier ce que la vision détecte (q pour quitter)
-uv run python calibrate.py        # 2. Mesurer la route et l'échelle de vitesse -> rl_calibration.json
+uv run python calibrate.py        # 2. Mesurer la route et l'échelle de vitesse (compteur du jeu affiché avec U) -> rl_calibration.json
 uv run python train_rl.py         # 3. Entraîner (Entrée = pause, Échap = arrêt)
 uv run python play_rl.py          # 4. Faire conduire le modèle appris (model_rl.pth)
 uv run python tests/test_rl.py    # Tests, sans le jeu
 ```
 
+Rien ne doit recouvrir la fenêtre du jeu, car la capture copie l'écran. Pendant `train_rl.py`, si une fenêtre passe sur le jeu, l'entraînement se met en pause et jette la collecte en cours ; cliquer sur le jeu le fait repartir. `recorder.py` arrête le clip dans ce cas ; `main.py` et `play_rl.py` n'ont pas cette protection.
+
+Pendant `train_rl.py` et `play_rl.py`, une **fenêtre de suivi** s'ouvre à droite du jeu. Elle montre en direct la direction, l'accélérateur et le frein envoyés à la manette, les points gagnés ou perdus à chaque image (avec le total de l'épisode), la part de route vue devant les roues, et une courbe des 10 dernières secondes. `--sans-suivi` la désactive. Un seul programme doit piloter le jeu à la fois : Entrée et Échap sont lus sur tout le PC.
+
 `train_rl.py --sim` lance la même chaîne sur un faux jeu intégré, pour vérifier que tout tourne sans Slow Roads. Le modèle supervisé n'y saura pas conduire (il a appris sur Slow Roads) : c'est un test de fonctionnement, pas de performance.
 
 ### Ce qui reste à valider dans le vrai jeu
 
-- **Le bouton de respawn** : Triangle / touche R d'après des sources non officielles, à vérifier dans les réglages du jeu (`--respawn-button`, `--respawn-mode keyboard`).
-- **Les zones de détection** : calées sur une seule capture. À contrôler avec `debug_vision.py` en conduisant, surtout les barrières.
-- **La mesure de vitesse** : fiable sur le simulateur jusqu'à environ 70 km/h, puis elle sature. `calibrate.py` vérifie que la vitesse mesurée augmente bien dans votre jeu.
+- **Le respawn** : touche R, validé dans le jeu le 19/12/2026.
+- **Les zones de détection** : recalées pour la caméra capot dans la fenêtre fixe 1280 × 720 et vérifiées dans le jeu (voir `HISTORIQUE.md`, étape 12).
+- **Les barrières** : les toucher compte comme une sortie de route (voir le tableau des récompenses). À vérifier : les ponts, où la barrière touche peut-être la chaussée, et les murets qui paraîtraient plus larges que la route.
+- **La mesure de vitesse** : fiable entre 0 et 145 km/h sur une ligne droite (erreur moyenne de 10 km/h), à environ 80 images/s. Au-delà, elle n'est plus fiable, mais on y roule rarement. Reste à la valider sur la carte à virages.
 - **L'équilibre des récompenses** : valeurs de départ raisonnables, à ajuster en observant `rl_runs/<session>/progress.png`.

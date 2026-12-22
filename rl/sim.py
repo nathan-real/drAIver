@@ -1,7 +1,8 @@
 """Faux jeu de course en pseudo-3D, pour tester tout le code RL sans Slow Roads.
 
-Il imite ce que voit l'agent : une route grise, de l'herbe, des clôtures en bois, une
-voiture blanche fixe au centre, avec les couleurs mesurées sur la capture de référence.
+Il imite ce que voit l'agent en CAMÉRA CAPOT (celle du dataset) : une route grise, de l'herbe,
+des clôtures en bois, et le capot blanc fixe en bas de l'image, avec les couleurs de Slow Roads
+et la géométrie mesurée dans le jeu le 19/12/2026 (horizon à mi-hauteur, capot à partir de 0,767).
 Le sol a une texture ancrée dans le monde : en avançant, elle défile comme dans le vrai jeu,
 ce qui permet de tester l'estimation de vitesse.
 
@@ -34,8 +35,10 @@ WHITE = _lab_to_bgr(225, 128, 127)
 
 ROAD_HALF_WIDTH = 3.5  # m
 FENCE_OFFSET = 3.0  # m entre le bord de la route et la clôture
-CAMERA_HEIGHT = 1.46  # m, déduit de la perspective de la capture de référence
-HORIZON = 0.32  # fraction de la hauteur
+CAMERA_HEIGHT = 1.2  # m, cohérent avec la largeur de route mesurée en vue capot
+HORIZON = 0.50  # fraction de la hauteur, mesurée en vue capot
+HOOD_TOP = 0.767  # Haut du capot au centre de l'image (fraction de la hauteur)
+HOOD_CURVE = 0.52  # Le capot descend vers les côtés : haut = HOOD_TOP + HOOD_CURVE * (x - 0,5)²
 WHEEL_BASE = 2.7
 
 
@@ -163,7 +166,7 @@ class SimGame:
         image = np.clip(image, 0, 255).astype(np.uint8)
 
         self._draw_fences(image, horizon, focal)
-        self._draw_car(image)
+        self._draw_hood(image)
         return image
 
     def _draw_fences(self, image, horizon, focal):
@@ -194,14 +197,13 @@ class SimGame:
                         cv2.line(image, start_point, end_point, color, max(1, int(0.07 * scale)))
                 previous = (x, base, scale)
 
-    def _draw_car(self, image):
+    def _draw_hood(self, image):
+        # Capot blanc fixe en bas de l'image, bombé : plus haut au centre que sur les côtés
         height, width = image.shape[:2]
-        x0, y0, x1, y1 = int(0.34 * width), int(0.40 * height), int(0.66 * width), int(0.78 * height)
-        white = tuple(int(c) for c in WHITE)
-        cv2.rectangle(image, (x0, y0), (x1, y1), white, -1)
-        cv2.rectangle(image, (x0 + (x1 - x0) // 6, y0 + (y1 - y0) // 8), (x1 - (x1 - x0) // 6, y0 + (y1 - y0) // 2), (90, 70, 50), -1)
-        cv2.rectangle(image, (x0 + 4, y1 - (y1 - y0) // 3), (x0 + (x1 - x0) // 4, y1 - (y1 - y0) // 5), (40, 40, 160), -1)
-        cv2.rectangle(image, (x1 - (x1 - x0) // 4, y1 - (y1 - y0) // 3), (x1 - 4, y1 - (y1 - y0) // 5), (40, 40, 160), -1)
+        x = np.arange(width) / width
+        top = ((HOOD_TOP + HOOD_CURVE * (x - 0.5) ** 2) * height).astype(int)
+        rows = np.arange(height)[:, None]
+        image[rows >= top[None, :]] = WHITE
 
 
 def expert_action(game, target_speed=14.0):

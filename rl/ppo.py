@@ -70,7 +70,12 @@ class PPO:
     def __init__(self, policy, config=None):
         self.policy = policy
         self.config = config or PPOConfig()
-        self.actor_optimizer = torch.optim.Adam(policy.actor_parameters(), lr=self.config.actor_lr)
+        # La tête du frein, s'il y en a une, a son propre taux d'apprentissage
+        self.brake_parameters = policy.brake_parameters() if hasattr(policy, "brake_parameters") else []
+        groups = [{"params": policy.actor_parameters(), "lr": self.config.actor_lr}]
+        if self.brake_parameters:
+            groups.append({"params": self.brake_parameters, "lr": self.config.brake_lr})
+        self.actor_optimizer = torch.optim.Adam(groups)
         self.critic_optimizer = torch.optim.Adam(policy.critic_parameters(), lr=self.config.critic_lr)
 
     def update(self, buffer, actor_enabled=True):
@@ -118,6 +123,8 @@ class PPO:
                 self.critic_optimizer.step()
                 if actor_enabled:
                     torch.nn.utils.clip_grad_norm_(self.policy.actor_parameters(), cfg.max_grad_norm)
+                    if self.brake_parameters:
+                        torch.nn.utils.clip_grad_norm_(self.brake_parameters, cfg.max_grad_norm)
                     self.actor_optimizer.step()
 
                 stats["policy_loss"] += policy_loss.item()

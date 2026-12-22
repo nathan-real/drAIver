@@ -21,6 +21,10 @@
 ## 1. CONTEXTE HÉRITÉ (à connaître, non modifié)
 - Capture : mss, moniteur 1, rognage du HAUT pour obtenir du 16:9 (crop = h - int(w*9/16)), BGRA->BGR,
   cv2.resize(INTER_LINEAR) vers 128x72. Cadence 15 FPS (TARGET_FPS).
+  [MAJ 19/12/2026] Remplacé par fenetre_jeu.CaptureJeu : capture de la zone client de la fenêtre slowroads.exe
+  (Slow Roads Steam), exactement 1280x720, placée par lancer_jeu.py ; plus de rognage. Utilisée par recorder.py,
+  main.py et rl/windows_io.ScreenGrabber. Respawn : touche R (EnvConfig.respawn_mode = "keyboard" par défaut).
+  Voir HISTORIQUE.md étapes 10-11.
 - processing.process_frame(img_72x128_BGR) -> float32 (27,128,3) en [0,1], YUV, rognage lignes 26:-19.
   Le réseau supervisé reçoit permute(2,0,1) -> (3,27,128).
 - model.py SteeringNet : features = Conv(3,24,5,s2,p2) ReLU Conv(24,36,5,s2,p2) ReLU Conv(36,48,3,s2,p1) ReLU
@@ -30,6 +34,44 @@
   frein = left_trigger_float (identique à main.py, reproduit dans rl/windows_io.py).
 - Slow Roads réglé : printemps / plein jour / soleil (settings/). Toute la calibration couleur en dépend.
 - Caméra : poursuite, voiture BLANCHE FIXE au centre-bas de l'image (x 0.34-0.66, y 0.38-0.78).
+  [MAJ 19/12/2026] FAUX pour le projet : le dataset et le jeu utilisent la CAMÉRA CAPOT. VisionConfig recalé :
+  car_box remplacé par hood_box=(0,0.765,1,1) (exclu de la route et du flux), wheel_left/wheel_right RENOMMÉS
+  path_left=(0.37,0.70,0.42,0.76) / path_right=(0.58,0.70,0.63,0.76) (zones de passage devant le capot), horizon_y=0.50, flow_roi=(0,0.56,1,0.765).
+  DEPUIS LE 22/12/2026 : détection des barrières SUPPRIMÉE (champs barrier_* de config, VisionResult, reward, journal ;
+  les passages plus bas qui en parlent sont périmés). vision.keep_widest_run : par ligne, seul le plus large morceau
+  de route est gardé (road_gap_max=3), ce qui écarte glissières et murets gris -> contact barrière = off_road. rl/sim.py rend un capot (HOOD_TOP 0.767, horizon 0.50, caméra 1.2 m).
+  Référence de test : settings/capture_capot_2026-12-19_1280x720.png. Respawn : touche R avec scancode
+  (windows_io.press_key). Les sections 4.x ci-dessous décrivent l'état d'origine. Voir HISTORIQUE.md étape 12.
+  [MAJ 20/12/2026] VITESSE refaite (HISTORIQUE.md étapes 13-14) : à 15 FPS le flux échoue dans le vrai jeu.
+  rl/vision.py SpeedEstimator (Farneback, flow_roi=(0,0.55,1,0.65), flow_scale 1.0, flow_margin 60 lignes,
+  médiane sur speed_window_s=0.2 s, dt_min 0.004). rl/windows_io.py SpeedMeter : fil capture (mss, le plus vite
+  possible, ~82/s) + fil vitesse -> reading() ; ScreenGrabber l'enveloppe (grab(), speed_reading(), close()) ;
+  env.py passe la SpeedReading à RoadAnalyzer.analyze(frame, t, speed). Calibration : fit_speed(rest, [(kmh, mesures)])
+  -> units_per_kmh, speed_floor, speed_ref (= 130 km/h, speed_ref_kmh). calibrate.py : arrêt 4 s, ~50 km/h 8 s,
+  ~100 km/h 8 s, vitesse du compteur du jeu tapée au clavier (calibration seulement). Ancien JSON sans speed_ref_kmh
+  -> calibrated=False. Fiable 0-145 km/h en ligne droite (corr. 0.94, erreur 10 km/h), PAS sur la carte à virages
+  (erreur 27 km/h, pire que répondre la moyenne). Les sections 4.x/7 sur la vitesse sont obsolètes.
+  [MAJ 20/12/2026] MODE « TOUJOURS À FOND » par défaut (HISTORIQUE.md étape 15) : EnvConfig.full_throttle=True,
+  max_throttle=0.6, brake_deadzone=0.1. ActorCritic(full_throttle=True) : ACTION_DIM=2 (direction tanh, frein
+  sigmoïde), init frein 0.01, std (0.10, 0.05) (PPOConfig.full_throttle_std / full_throttle_init_brake) ;
+  new_policy()/build_policy(full_throttle=)/save_policy (clé full_throttle)/load_policy. env.action_to_controls :
+  2 valeurs -> frein > seuil : (dir, 0, frein), sinon (dir, max_throttle, 0) ; 3 valeurs -> resolve_pedals.
+  RewardTracker.step(vision, brake) : brake fourni -> parts road = road_weight(1.0)*road_factor si sur route,
+  brake = -brake_weight(2.0)*frein ; pas de speed/slow ; off_road/barrier/terminal et "stuck" inchangés.
+  train_rl.py --mode frein|vitesse --max-throttle ; play_rl.py --max-throttle. Journal : colonne mean_brake.
+  Ensuite : sortie de route en 2 niveaux (60 images = ~4 s, un côté ou les deux, depuis le 22/12),
+  respawn_grace_frames 30, anti-boucle (EnvConfig.loop_*), brake_weight 0.5, actor_lr 1e-4, critic_warmup 10,
+  keep_awake,
+  [MAJ 22/12/2026] FREIN « FORT OU RIEN » (remplace frein sigmoïde, brake_deadzone, ExplorationNoise) : sortie frein =
+  logit de Bernoulli, tête séparée ActorCritic.brake_head (PPOConfig.brake_lr 1e-3, groupe Adam à part), départ
+  brake_start_prob 0.015. policy.BrakeHold tient le freinage EnvConfig.brake_hold_frames (8) images à brake_force (0.9).
+  Action brute (RAW_DIM=3) = [direction, frein 0/1, décision libre 0/1] ; libre=0 -> frein absent de la log-proba.
+  Direction seule gaussienne (full_throttle_std=(0.10,)). play_rl : direction sans hasard, frein tiré au sort.
+  Fichiers : clé brake_on_off ; anciens modèles full_throttle refusés (policy.check_brake_format). Journal : brake_starts.
+  meilleur modèle : trainer.BestModelTracker, moyenne des 5 dernières maj (best_window), clé recent_rewards, colonne reward_average.
+  jeu recouvert : fenetre_jeu.fenetre_par_dessus -> screen/env.covered_by -> collect renvoie "covered" (collecte
+  jetée), trainer.wait_visible/safe_reset attendent que le jeu soit visible et au premier plan,
+  fenêtre de suivi rl/dashboard.py (Dashboard.update ; collect/train(monitor=) ; --sans-suivi).
   Route = asphalte gris peu saturé ; herbe très saturée jaune-verte ; barrières = clôtures bois SOMBRE brun.
 - dataset/ (non fourni) contient aussi throttle et brake (colonnes du CSV), inutilisés par le supervisé.
 
@@ -130,7 +172,7 @@ Par image :
                et si hors grâce ET speed < slow_speed(0.25) : parts.slow = -slow_weight(0.5)*(0.25-speed)/0.25
   si barrier_contact : parts.barrier = -barrier_step(2.0)
 Fin d'épisode (compteurs d'images CONSÉCUTIVES, anti-bruit) :
-  off_road_run >= 10  -> reason "off_road", terminal -10
+  off_road_run >= 60  -> reason "off_road", terminal -10
   barrier_run  >= 3   -> reason "barrier",  terminal -15
   stopped_run  >= 45 (speed<0.03, hors grâce) -> reason "stuck", terminal -5
   Ordre de priorité : off_road > barrier > stuck. grace_frames=20 : pas de malus lenteur ni de "stuck" après respawn.
