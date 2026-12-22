@@ -24,7 +24,7 @@ from .ppo import PPO, RolloutBuffer
 
 LOG_FIELDS = [
     "update", "total_steps", "reward_per_step", "reward_average", "mean_speed", "mean_brake", "episodes", "mean_episode_length",
-    "off_road", "stuck", "timeout", "lag", "policy_loss", "value_loss", "kl",
+    "off_road_share", "off_road", "stuck", "timeout", "lag", "policy_loss", "value_loss", "kl",
     "clip_fraction", "explained_variance", "std_steer", "std_throttle", "std_brake", "brake_starts", "actor_trained",
 ]
 
@@ -100,7 +100,7 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
     une fenêtre sur le jeu, la collecte en cours est abandonnée.
     monitor : fenêtre de suivi en direct (rl/dashboard.py), ou None."""
     device = next(policy.parameters()).device
-    stats = {"rewards": 0.0, "speed": 0.0, "brake": 0.0, "brake_starts": 0, "episodes": 0, "length": 0, "reasons": Counter()}
+    stats = {"rewards": 0.0, "speed": 0.0, "brake": 0.0, "brake_starts": 0, "off_road_frames": 0, "episodes": 0, "length": 0, "reasons": Counter()}
     episode_length = 0
     env_config = getattr(env, "config", None)
     loop_short = getattr(env_config, "loop_short_steps", 0)
@@ -127,12 +127,13 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
         done_reason = (info["reason"] if terminated else "timeout") if (terminated or truncated) else None
         show(monitor, info, reward, done_reason, f"{status} | image {buffer.size + 1}/{buffer.capacity}")
 
+        stats["rewards"] += reward  # Points réellement gagnés, avant l'ajout ci-dessous (qui ne sert qu'à apprendre)
+        stats["off_road_frames"] += bool(info.get("off_road", False))
         if truncated:
             # Coupure par la limite de durée (pas une vraie fin) : on ajoute la valeur estimée de la suite
             reward += config.gamma * policy.value(_to_tensor(next_obs, device)).item()
 
         buffer.add(obs, raw[0].cpu().numpy(), log_prob.item(), value.item(), reward, terminated or truncated)
-        stats["rewards"] += reward
         stats["speed"] += info["speed"]
         stats["brake"] += info["pedals"][1]
 
@@ -327,7 +328,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 "mean_brake": stats["brake"] / buffer.size,
                 "episodes": episodes,
                 "mean_episode_length": stats["length"] / episodes if episodes else float("nan"),
-                "off_road": reasons["off_road"],
+                "off_road_share": stats["off_road_frames"] / buffer.size, "off_road": reasons["off_road"],
                 "stuck": reasons["stuck"], "timeout": reasons["timeout"],
                 "lag": env.lag_count - lag_before,
                 "policy_loss": ppo_stats["policy_loss"], "value_loss": ppo_stats["value_loss"],
@@ -368,7 +369,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
             log(
                 f"Maj {update:3d}/{n_updates} | {time.perf_counter() - started:5.1f}s | "
                 f"récomp/image {row['reward_per_step']:6.3f} (moyenne {row['reward_average']:.3f}) | vitesse {row['mean_speed']:.2f} | "
-                f"frein {row['mean_brake']:.2f} ({row['brake_starts']} freinages) | "
+                f"frein {row['mean_brake']:.2f} ({row['brake_starts']} freinages) | hors route {row['off_road_share']:.0%} | "
                 f"épisodes {episodes:2d} (route {reasons['off_road']}, "
                 f"arrêt {reasons['stuck']}) | KL {row['kl']:.4f} | VarExp {row['explained_variance']:.2f}"
                 f"{'' if actor_enabled else ' | échauffement du critique'}{saved}"

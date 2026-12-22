@@ -677,6 +677,33 @@ def test_wait_visible_needs_focus_and_can_be_stopped():
     assert wait_visible(env, Control(env, stop_at=2), lambda *a: None, sleep=lambda s: None) == "stop"
 
 
+def test_logged_reward_excludes_the_estimated_future():
+    # À la limite de durée, la valeur estimée de la suite sert à apprendre, mais ne compte pas dans la note
+    from rl.trainer import NoControl, collect
+
+    class Pad:
+        def neutral(self):
+            pass
+
+    class Env:
+        pad = Pad()
+
+        def reset(self):
+            return np.zeros((6, 27, 128), np.uint8)
+
+        def step(self, action):
+            info = {"speed": 0.5, "pedals": (0.6, 0.0), "reason": "", "off_road": True}
+            return self.reset(), 1.0, False, True, info  # Chaque épisode est coupé par la limite de durée
+
+    policy = ActorCritic(n_stack=2, init_std=(0.1,), full_throttle=True)
+    policy.value = lambda x: torch.full((len(x),), 50.0)
+    buffer = RolloutBuffer(4, (6, 27, 128), policy.RAW_DIM)
+    env = Env()
+    _, stats, _ = collect(env, policy, buffer, env.reset(), PPOConfig(), NoControl(), log=lambda *args: None)
+    assert stats["rewards"] == 4.0 and stats["off_road_frames"] == 4
+    assert np.allclose(buffer.rewards, 1.0 + 0.99 * 50.0)
+
+
 def test_best_model_is_chosen_on_a_moving_average():
     from rl.trainer import BestModelTracker
 

@@ -616,6 +616,19 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 **Décision / suite :** relancer le RL de zéro depuis ce modèle, avec les règles de l'étape 16, sans plus les changer pendant la session.
 
+**Essai court du RL (5 mises à jour, toutes d'échauffement, session `run_20261222_173604`) :** la chaîne complète tourne dans le vrai jeu.
+
+| Mise à jour | Note (points par image) | Freinages au hasard | Fins d'épisode |
+|---|---|---|---|
+| 1 | 0,74 | 15 | durée maximale |
+| 2 | 0,52 | 13 | 1 sortie |
+| 3 | 0,52 | 12 | 1 sortie |
+| 4 | 0,41 | 19 | 1 sortie, 1 voiture arrêtée |
+| 5 | 0,73 | 12 | durée maximale |
+
+- 3 sorties en 5 mises à jour, contre 2 à 3 *par* mise à jour avant. Cela vient des nouvelles règles et du nouveau modèle supervisé, pas du RL, qui n'a encore rien appris.
+- **Note corrigée :** à la limite de durée, les points futurs estimés par le critique étaient ajoutés à la note du journal, donc aussi au choix du meilleur modèle. L'apprentissage lui-même n'était pas touché. Nouvelle colonne `off_road_share` (part du temps hors route). 40/40 tests.
+
 ---
 
 ## Où en est le projet
