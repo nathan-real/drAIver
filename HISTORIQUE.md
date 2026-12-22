@@ -53,6 +53,7 @@ Objectifs par priorité :
 | 15 | 20/12/2026 | Mode « toujours à fond » : l'IA ne commande que la direction et le frein | Plus besoin de mesurer la vitesse pour la récompense ; 27/27 tests |
 | 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s ; vision et frein du RL corrigés |
 | 17 | 22/12/2026 | Troisième modèle supervisé, avec des clips de forêt | **Meilleur dans le jeu** ; erreur en forêt réduite de 36 % |
+| 18 | 22/12/2026 | Longue session de RL (100 mises à jour) avec le frein « fort ou rien » | **Échec** : l'IA a désappris le frein, sort plus souvent, et la direction s'est un peu abîmée |
 
 ---
 
@@ -631,6 +632,43 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - **Boucle de respawn observée par Nathan** (voiture arrêtée à la mise à jour 4) : le respawn pose toujours la voiture à gauche. Dans un virage à gauche où une barrière commence à gauche, elle braque aussitôt et se bloque contre le début de la barrière, et tout recommence.
 - **Protection anti-boucle corrigée :** un épisode compte comme « court » sous 8 s au lieu de 3 (depuis le délai de 4 s hors route, une sortie juste après le respawn n'était plus comptée), et le déblocage appuie d'abord sur R avant de rouler tout droit (sinon la voiture poussait dans la barrière). Les points et l'apprentissage ne changent pas. 42/42 tests, pas encore vu dans le jeu.
 
+### Étape 18 : longue session de RL, l'IA désapprend le frein
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (session, observations), Claude (analyse)
+
+**Ce qui a été fait :** RL de zéro depuis le troisième modèle supervisé, 100 mises à jour, règles inchangées pendant la session (`run_20261222_173604` puis `run_20261222_175411`).
+
+**Observé par Nathan :** la conduite se dégrade petit à petit. L'IA ne freine presque jamais, et jamais au bon endroit. Elle sort souvent, surtout à cause de la vitesse, et parfois elle arrête de tourner en plein virage.
+
+**Journal (moyennes par mise à jour, ~68 s de conduite) :**
+
+| Mises à jour | Note | Freinages | Sorties | Temps hors route |
+|---|---|---|---|---|
+| 1 à 10 (échauffement) | 0,67 | 14,2 | 0,5 | 9 % (6 à 10 seulement) |
+| 11 à 15 | 0,72 | 14,2 | 0 | 10 % |
+| 16 à 25 | 0,57 | 8,6 | 0,5 | 18 % |
+| 26 à 40 | 0,50 | 4,2 | 0,8 | 22 % |
+| 41 à 60 | 0,53 | 3,0 | 1,05 | 21 % |
+| 81 à 100 | 0,53 | 2,3 | 1,0 | 21 % |
+
+**Vérification hors du jeu, sur les images de test du supervisé :**
+
+| | Départ | Mise à jour 15 | Mise à jour 100 |
+|---|---|---|---|
+| Erreur de direction, conduite normale | 0,0318 | 0,0323 | 0,0363 |
+| Erreur de direction, forêt | 0,0362 | 0,0383 | 0,0524 |
+| Virages marqués où l'IA ne tourne presque pas | 1,8 % | 1,8 % | 2,6 % |
+| Chance de freiner, par image | 1,5 % | 0,9 % | 0,2 % |
+| ... aux moments où nous freinons | 1,5 % | 0,9 % | 0,2 % |
+
+- **Frein :** l'IA a appris « ne jamais freiner », partout pareil, au lieu de choisir où. Explication probable : un freinage coûte tout de suite environ 3,6 points, alors que la sortie évitée est rare et arrive plus tard. Au hasard, la plupart des freinages tombent en ligne droite et ne rapportent rien.
+- **Vitesse :** les sorties augmentent quand les freinages disparaissent. Les freinages au hasard ralentissaient sans doute assez la voiture pour l'aider (corrélation, pas une preuve).
+- **Direction :** abîmée surtout à la fin, en forêt. La hausse est trop petite sur ces images pour expliquer à elle seule les virages lâchés vus dans le jeu ; ces images viennent de notre conduite, pas des situations où l'IA se met.
+- `model_rl.pth` est la version de la mise à jour 15 : presque le modèle supervisé, avec des freinages au hasard. Ce n'est pas un progrès dû au RL.
+- Le mini-jeu de l'étape 16 était trop facile (virage annoncé par un signal évident) : sa réussite ne prédisait pas celle du vrai jeu.
+
+**Décision / suite :** ne pas prolonger cette session. À décider avec Nathan.
+
 ---
 
 ## Où en est le projet
@@ -638,12 +676,12 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** le modèle supervisé (troisième modèle, `model.pth`, meilleur en forêt) suit la route seul avec un accélérateur fixe.
-- **En cours :** relancer l'entraînement RL depuis zéro, à partir du nouveau modèle supervisé, sur la branche `rl`. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. Choisir la suite avant tout nouvel entraînement. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.
 - **Prochaines étapes :**
-  1. relancer le RL de zéro avec des règles figées, et vérifier que l'IA apprend à freiner avant les virages (colonne `brake_starts` du journal) ;
+  1. trouver comment ralentir avant les virages (proposition : une règle simple d'abord, comme référence que le RL devra battre), sans laisser le RL abîmer la direction ;
   2. monter l'accélérateur maximum (0,6 → 0,8 → 1) quand l'IA s'en sort ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
