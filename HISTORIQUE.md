@@ -573,6 +573,20 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 **Conclusion :** ne pas compter sur l'imitation seule pour le frein. S'inspirer plutôt de la forme de nos freinages (courts et forts) pour l'exploration du RL.
 
+**Frein « fort ou rien » pour le RL :** à chaque image, le réseau donne une chance de freiner (1,5 % au départ) et on tire au sort ; un freinage est tenu à 0,9 pendant 8 images (~0,5 s). Il remplace le frein progressif.
+
+**Mini-jeu d'essai** (hors du dépôt) : un signal apparaît dans l'image une seconde avant un « virage », et il faut freiner vraiment pour ne pas sortir. Vraie boucle d'entraînement, environ 15 virages par mise à jour.
+
+| Version | Virages réussis au départ | Après environ 25 mises à jour | Chance de freiner par image : virage / ligne droite |
+|---|---|---|---|
+| Ancien frein progressif | 0 sur 17 | 0 sur 17 | (force) 0,010 / 0,010 : rien appris |
+| Fort ou rien, même vitesse d'apprentissage que la direction (arrêté à 10) | 3 sur 16, 4 sur 17 | 4 sur 16, 5 sur 16 | 1,5 % / 1,5 % : rien appris |
+| **Fort ou rien, avec sa propre tête, 10 fois plus rapide** (2 essais) | 1 sur 16, 1 sur 17 | **14 sur 14, 17 sur 17** | **44 à 54 % / 0,1 à 0,4 %** |
+
+- Deux causes au frein jamais appris : des freinages trop faibles, et un apprentissage bien trop lent pour une sortie partie de zéro.
+- Les anciens modèles RL ne sont plus compatibles (refusés avec un message clair) ; on repart de zéro de toute façon. 39/39 tests.
+- **Limite :** dans le mini-jeu, le signal est évident et la direction ne compte pas. Le vrai jeu sera plus difficile. Rien n'a encore été essayé dans Slow Roads.
+
 **Suite :** enregistrer des clips de forêt (et de ponts si on en trouve), puis réentraîner le modèle supervisé.
 
 ---

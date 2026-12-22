@@ -6,7 +6,8 @@
 Contrairement à main.py, le modèle commande aussi les pédales et utilise les images
 précédentes pour percevoir la vitesse. En mode « toujours à fond », il commande le frein et
 la voiture accélère à --max-throttle dès qu'il ne freine pas (mettez la même valeur qu'à la
-fin de l'entraînement). Il est toujours en mode déterministe (pas de bruit d'exploration).
+fin de l'entraînement). La direction est sans hasard ; le frein reste tiré au sort selon la probabilité
+donnée par le modèle, comme à l'entraînement, et chaque freinage est tenu ~0,5 s.
 
 Flèches : conduite manuelle (comme main.py). Entrée : IA activée / désactivée. Ctrl+C : quitter.
 """
@@ -24,7 +25,7 @@ from rl.dashboard import Dashboard
 from rl.env import FrameStack, action_to_controls, to_model_frame
 from rl.reward import RewardTracker
 from rl.vision import RoadAnalyzer
-from rl.policy import ActorCritic, load_policy
+from rl.policy import BrakeHold, load_policy
 from rl.windows_io import (KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, ScreenGrabber, VirtualGamepad,
                            is_pressed, keep_awake)
 
@@ -55,6 +56,7 @@ def main():
     screen, pad = ScreenGrabber(), VirtualGamepad()
     stack = FrameStack(policy.n_stack, policy.stack_stride)
 
+    hold = BrakeHold(env_config.brake_hold_frames)
     ai_enabled, enter_was_pressed, first_frame = False, False, True
     print(f"Modèle : {args.model} ({policy.n_stack} images empilées)")
     print("Flèches : accélérateur, frein, direction. Entrée : IA on/off. Ctrl+C : quitter.")
@@ -75,13 +77,17 @@ def main():
             enter_pressed = is_pressed(KEY_ENTER)
             if enter_pressed and not enter_was_pressed:
                 ai_enabled = not ai_enabled
+                hold.reset()
                 print("IA activée" if ai_enabled else "IA désactivée (flèches)")
             enter_was_pressed = enter_pressed
 
             if ai_enabled:
                 observation = torch.from_numpy(stack.get()).unsqueeze(0).to(device)
-                raw, _, _ = policy.act(observation, deterministic=True)
-                controls = action_to_controls(ActorCritic.to_env_action(raw)[0].tolist(), env_config)
+                raw, _, _ = policy.act(observation, deterministic=True, held_brake=policy.full_throttle and hold.active)
+                action = policy.to_env_action(raw)[0].tolist()
+                if policy.full_throttle:
+                    hold.update(action[1] > 0.5)
+                controls = action_to_controls(action, env_config)
             else:
                 controls = manual_commands()
             pad.send(*controls)

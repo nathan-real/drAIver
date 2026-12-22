@@ -132,14 +132,19 @@ class EnvConfig:
     """Environnement de conduite : pédales, empilement d'images et remise en route."""
 
     # Mode « toujours à fond » (idée de Nathan, 20/12/2026) : l'IA commande la direction et le frein.
-    # Quand elle freine (frein > brake_deadzone), l'accélérateur est relâché ; sinon il est à max_throttle.
+    # Quand elle freine, l'accélérateur est relâché ; sinon il est à max_throttle.
     # False : ancien mode, l'IA commande aussi l'accélérateur (récompense de vitesse).
     full_throttle: bool = True
     # Le modèle supervisé a appris à tourner à 0,4 d'accélérateur : à fond, il va bien plus vite que
     # ce qu'il a vu. On commence donc à 0,6, puis on monte (0,8 puis 1) avec train_rl.py --max-throttle
     # quand l'IA s'en sort.
     max_throttle: float = 0.6
-    brake_deadzone: float = 0.1  # En dessous, le frein est ignoré (bruit d'exploration)
+    # Frein « fort ou rien » (22/12/2026) : à chaque image, l'IA décide de freiner ou non. Si oui, elle freine à
+    # `brake_force` pendant `brake_hold_frames` images (~0,5 s), puis décide à nouveau. Valeurs prises sur nos
+    # 792 freinages humains : 0,9 de force et 0,6 s en médiane. L'ancien frein progressif n'essayait que des
+    # freinages de 0,1 à 0,25, trop faibles pour éviter une sortie.
+    brake_force: float = 0.9
+    brake_hold_frames: int = 8
 
     n_stack: int = 4  # Image courante + 3 précédentes
     stack_stride: int = 1  # Écart entre images empilées (2 = une image sur deux, mouvement plus visible)
@@ -183,25 +188,23 @@ class PPOConfig:
     # pas changé (et ne s'était pas abîmé, vérifié par Nathan avec play_rl.py) ; passé à 1e-4 (étape 15)
     actor_lr: float = 1e-4
     critic_lr: float = 3e-4  # Plus grand : le critique part de zéro
+    # Tête du frein (mode « toujours à fond ») : elle aussi part de zéro. À 1e-4 comme la direction, la chance de
+    # freiner ne bougeait pas du tout en 10 mises à jour sur un mini-jeu d'essai (étape 16)
+    brake_lr: float = 1e-3
     # Mises à jour où seul le critique apprend (l'acteur reste intact). 3 ne suffisaient pas dans le jeu :
     # le critique n'expliquait que 15 % des écarts de récompense (étape 15)
     critic_warmup_updates: int = 10
 
     # Bruit d'exploration initial (écart-type) : direction, accélérateur, frein
     init_std: tuple = (0.10, 0.15, 0.10)
-    # Mode « toujours à fond » : direction, frein. Frein moyen 0,01 et bruit 0,08 : il dépasse le seuil
-    # brake_deadzone (0,1) sur environ 13 % des images, de quoi découvrir le frein sans rouler au pas.
-    # (Avec 0,05, seulement 4 % : au premier essai dans le jeu, l'IA n'a jamais freiné, étape 15.)
-    full_throttle_std: tuple = (0.10, 0.08)
-    # Exploration du frein en freinages tenus : le hasard ajouté au frein est gardé en moyenne
-    # `brake_noise_hold_frames` images (~0,5 s) au lieu d'être retiré à chaque image. Un coup de frein de
-    # 1/15 s ne ralentit pas la voiture : l'IA ne pouvait pas découvrir qu'un vrai freinage avant un
-    # virage évite une sortie (étape 15). 1 = hasard indépendant à chaque image (ancien comportement).
-    brake_noise_hold_frames: int = 8
+    # Mode « toujours à fond » : direction seule (le frein est un tirage au sort, sans écart-type)
+    full_throttle_std: tuple = (0.10,)
     min_std: float = 0.02
     init_throttle: float = 0.4  # Même valeur que THROTTLE dans main.py
     init_brake: float = 0.02
-    full_throttle_init_brake: float = 0.01
+    # Mode « toujours à fond » : chance de commencer à freiner, à chaque image, au départ du RL.
+    # 0,015 = un freinage toutes les ~5 s, un peu moins que nous (un toutes les 3,7 s).
+    brake_start_prob: float = 0.015
 
 
 # Fichiers

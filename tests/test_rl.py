@@ -95,7 +95,7 @@ def test_actor_starts_identical_to_supervised_model():
     with torch.no_grad():
         mean = full.mean_action(torch.from_numpy(stack.get())[None])[0]
     assert full.ACTION_DIM == 2 and mean.shape == (2,)
-    assert abs(mean[0].item() - expected) < 1e-6 and abs(mean[1].item() - PPOConfig().full_throttle_init_brake) < 1e-5
+    assert abs(mean[0].item() - expected) < 1e-6 and abs(mean[1].item() - PPOConfig().brake_start_prob) < 1e-5
 
 
 def test_uint8_round_trip_is_exact():
@@ -116,7 +116,7 @@ def test_policy_save_and_load():
     x = torch.randint(0, 256, (2, 9, 27, 128), dtype=torch.uint8)
     assert torch.allclose(policy.eval().mean_action(x), loaded.mean_action(x))
 
-    full = ActorCritic(n_stack=3, init_std=(0.1, 0.05), full_throttle=True)
+    full = ActorCritic(n_stack=3, init_std=(0.1,), full_throttle=True)
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "p.pth")
         save_policy(full, path)
@@ -145,13 +145,14 @@ def test_resolve_pedals():
 
 
 def test_full_throttle_pedals():
-    config = dataclasses.replace(EnvConfig(), max_throttle=0.6, brake_deadzone=0.1)
+    config = dataclasses.replace(EnvConfig(), max_throttle=0.6, brake_force=0.9)
     assert action_to_controls((0.3, 0.0), config) == (0.3, 0.6, 0.0)  # Pas de frein : à fond
-    assert action_to_controls((0.3, 0.05), config) == (0.3, 0.6, 0.0)  # Bruit sous le seuil : ignoré
-    assert action_to_controls((-0.2, 0.7), config) == (-0.2, 0.0, 0.7)  # Frein : accélérateur relâché
+    assert action_to_controls((-0.2, 1.0), config) == (-0.2, 0.0, 0.9)  # Frein fort : accélérateur relâché
     assert action_to_controls((0.1, 0.6, 0.2), config) == (0.1, 0.6, 0.0)  # Ancien mode inchangé
-    low = ActorCritic.to_env_action(torch.tensor([[-1.5, -0.3]]))
-    assert low.tolist() == [[-1.0, 0.0]]
+    policy = ActorCritic(n_stack=2, init_std=(0.1,), full_throttle=True)
+    assert policy.to_env_action(torch.tensor([[-1.5, 1.0, 0.0]])).tolist() == [[-1.0, 1.0]]
+    old = ActorCritic(n_stack=2)
+    assert old.to_env_action(torch.tensor([[-1.5, -0.25, 2.0]])).tolist() == [[-1.0, 0.0, 1.0]]
 
 
 # ---------------------------------------------------------------- vision
@@ -506,24 +507,46 @@ def test_training_loop_runs_and_saves_in_simulator():
     assert not torch.equal(steering_head_before, policy.actor_head[5].weight)  # L'acteur a bien appris à la maj 2
 
 
-def test_brake_exploration_is_held_over_several_frames():
-    from rl.trainer import ExplorationNoise
+def test_brake_hold_keeps_braking_for_the_chosen_time():
+    from rl.policy import BrakeHold
 
-    noise = ExplorationNoise(2, hold_frames=8, rng=np.random.default_rng(0))
-    samples = np.array([noise.sample() for _ in range(4000)])
-    brake_changes = np.mean(samples[1:, 1] != samples[:-1, 1])
-    steer_changes = np.mean(samples[1:, 0] != samples[:-1, 0])
-    assert 0.08 < brake_changes < 0.17 and steer_changes == 1.0  # Frein tenu ~8 images, direction libre
-    assert abs(samples[:, 1].std() - 1.0) < 0.15  # Même amplitude qu'un hasard normal
-    noise.reset()
-    assert noise.sample()[1] != samples[-1, 1]  # Nouvel épisode : nouveau tirage
-    assert ExplorationNoise(3, hold_frames=8).hold_frames == 1  # Ancien mode : rien de tenu
+    hold, braking, starts = BrakeHold(hold_frames=4), [], 0
+    for frame in range(10):
+        brake = hold.active or frame in (2, 6)  # Décisions de freiner aux images 2 et 6
+        starts += hold.update(brake)
+        braking.append(int(brake))
+    assert braking == [0, 0, 1, 1, 1, 1, 1, 1, 1, 1] and starts == 2
+    hold.reset()
+    assert not hold.active
 
-    policy = ActorCritic(n_stack=2, init_std=(0.1, 0.08), full_throttle=True)
-    x = torch.zeros((1, 6, 27, 128), dtype=torch.uint8)
-    raw, _, _ = policy.act(x, noise=np.array([1.0, 2.0], np.float32))
-    mean = policy.mean_action(x)[0]
-    assert torch.allclose(raw[0], mean + torch.tensor([0.1, 0.16]), atol=1e-5)
+
+def test_held_brake_is_not_a_decision_for_ppo():
+    torch.manual_seed(0)
+    policy = ActorCritic(n_stack=2, init_std=(0.1,), full_throttle=True)
+    x = torch.randint(0, 256, (1, 6, 27, 128), dtype=torch.uint8)
+    raw, log_prob, _ = policy.act(x, held_brake=True)
+    assert raw[0, 1:].tolist() == [1.0, 0.0]  # On freine, sans avoir décidé
+    policy.evaluate(x, raw)[0].sum().backward()
+    assert torch.allclose(policy.evaluate(x, raw)[0], log_prob, atol=1e-5)
+    assert policy.brake_head[3].bias.grad.item() == 0  # Rien à apprendre pour le frein
+    policy.zero_grad()
+    raw, log_prob, _ = policy.act(x)
+    new_log_prob, _, _ = policy.evaluate(x, raw)
+    assert raw[0, 2] == 1.0 and torch.allclose(new_log_prob, log_prob, atol=1e-5)
+    new_log_prob.sum().backward()
+    assert policy.brake_head[3].bias.grad.item() != 0
+
+
+def test_old_progressive_brake_models_are_refused():
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "ancien.pth")
+        torch.save({"n_stack": 4, "stack_stride": 1, "full_throttle": True, "state_dict": {}}, path)
+        try:
+            load_policy(path)
+        except SystemExit as error:
+            assert "plus compatible" in str(error)
+            return
+    raise AssertionError("SystemExit attendue")
 
 
 def run_looping_collect(reason="off_road", can_unstick=False, episode_steps=2):
@@ -570,8 +593,8 @@ def run_looping_collect(reason="off_road", can_unstick=False, episode_steps=2):
                 self.ends.append(done)
 
     env, control, monitor = LoopingEnv(), Control(), Monitor()
-    policy = ActorCritic(n_stack=2, init_std=(0.1, 0.08), full_throttle=True)
-    buffer = RolloutBuffer(6 * episode_steps, (6, 27, 128), 2)  # 6 épisodes
+    policy = ActorCritic(n_stack=2, init_std=(0.1,), full_throttle=True)
+    buffer = RolloutBuffer(6 * episode_steps, (6, 27, 128), policy.RAW_DIM)  # 6 épisodes
     collect(env, policy, buffer, env.reset(), PPOConfig(), control, log=lambda *args: None, monitor=monitor)
     return env, control, monitor
 
@@ -667,7 +690,7 @@ def test_training_loop_runs_in_full_throttle_mode():
         assert torch.load(os.path.join(folder, "latest.pt"))["full_throttle"]
         assert load_policy(os.path.join(folder, "policy_002.pth")).full_throttle  # une copie par mise à jour
     assert len(rows) == 2 and all(0.0 <= r["mean_brake"] <= 1.0 for r in rows)
-    assert np.isnan(rows[0]["std_throttle"]) and rows[0]["std_brake"] > 0
+    assert np.isnan(rows[0]["std_throttle"]) and rows[0]["brake_starts"] >= 0
 
 
 # ---------------------------------------------------------------- calibration

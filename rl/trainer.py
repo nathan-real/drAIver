@@ -19,13 +19,13 @@ import torch
 
 from .config import RUNS_DIR
 from .env import RespawnError
-from .policy import ActorCritic, save_policy
+from .policy import BrakeHold, save_policy
 from .ppo import PPO, RolloutBuffer
 
 LOG_FIELDS = [
     "update", "total_steps", "reward_per_step", "mean_speed", "mean_brake", "episodes", "mean_episode_length",
     "off_road", "stuck", "timeout", "lag", "policy_loss", "value_loss", "kl",
-    "clip_fraction", "explained_variance", "std_steer", "std_throttle", "std_brake", "actor_trained",
+    "clip_fraction", "explained_variance", "std_steer", "std_throttle", "std_brake", "brake_starts", "actor_trained",
 ]
 
 
@@ -41,31 +41,6 @@ class NoControl:
 
 def _to_tensor(obs, device):
     return torch.from_numpy(obs).unsqueeze(0).to(device)
-
-
-class ExplorationNoise:
-    """Hasard d'exploration, une valeur centrée réduite par action.
-
-    Direction (et accélérateur) : nouveau hasard à chaque image. Frein, en mode « toujours à fond » :
-    le même hasard est gardé en moyenne `hold_frames` images, pour explorer de vrais freinages
-    (~0,5 s) plutôt que des coups de frein d'une image, sans effet sur la voiture."""
-
-    def __init__(self, action_dim, hold_frames=1, rng=None):
-        self.action_dim = action_dim
-        self.hold_frames = max(1, int(hold_frames)) if action_dim == 2 else 1  # Seulement le frein seul
-        self.rng = rng or np.random.default_rng()
-        self.brake = None
-
-    def reset(self):
-        self.brake = None  # Nouvel épisode : nouveau tirage
-
-    def sample(self):
-        noise = self.rng.standard_normal(self.action_dim).astype(np.float32)
-        if self.hold_frames > 1:
-            if self.brake is None or self.rng.random() < 1.0 / self.hold_frames:
-                self.brake = noise[-1]
-            noise[-1] = self.brake
-        return noise
 
 
 def show(monitor, info, reward, done_reason=None, status=""):
@@ -125,13 +100,13 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
     une fenêtre sur le jeu, la collecte en cours est abandonnée.
     monitor : fenêtre de suivi en direct (rl/dashboard.py), ou None."""
     device = next(policy.parameters()).device
-    stats = {"rewards": 0.0, "speed": 0.0, "brake": 0.0, "episodes": 0, "length": 0, "reasons": Counter()}
+    stats = {"rewards": 0.0, "speed": 0.0, "brake": 0.0, "brake_starts": 0, "episodes": 0, "length": 0, "reasons": Counter()}
     episode_length = 0
     env_config = getattr(env, "config", None)
     loop_short = getattr(env_config, "loop_short_steps", 0)
     loop_limit = getattr(env_config, "loop_episodes", 0)
     short_in_a_row = stuck_in_a_row = 0
-    noise = ExplorationNoise(policy.ACTION_DIM, getattr(config, "brake_noise_hold_frames", 1))
+    hold = BrakeHold(getattr(env_config, "brake_hold_frames", 1))
 
     while not buffer.is_full():
         command = control.poll()
@@ -139,8 +114,10 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
             env.pad.neutral()
             return obs, stats, command
 
-        raw, log_prob, value = policy.act(_to_tensor(obs, device), noise=noise.sample())
-        env_action = ActorCritic.to_env_action(raw)[0].cpu().numpy()
+        raw, log_prob, value = policy.act(_to_tensor(obs, device), held_brake=policy.full_throttle and hold.active)
+        env_action = policy.to_env_action(raw)[0].cpu().numpy()
+        if policy.full_throttle:
+            stats["brake_starts"] += hold.update(env_action[1] > 0.5)
         next_obs, reward, terminated, truncated, info = env.step(env_action)
         if covered_by(env) is not None:
             # L'IA ne voit plus la route : cette image, et la collecte en cours, ne valent rien
@@ -167,7 +144,7 @@ def collect(env, policy, buffer, obs, config, control, log, monitor=None, status
             short_in_a_row = short_in_a_row + 1 if terminated and episode_length < loop_short else 0
             stuck_in_a_row = stuck_in_a_row + 1 if terminated and info["reason"] == "stuck" else 0
             episode_length = 0
-            noise.reset()
+            hold.reset()
             blocked = None
             if loop_limit and short_in_a_row >= loop_limit:
                 blocked = f"{short_in_a_row} épisodes de suite de moins de {loop_short / 15:.0f} s"
@@ -256,8 +233,9 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
         ppo.actor_optimizer.load_state_dict(optimizer_state["actor"])
         ppo.critic_optimizer.load_state_dict(optimizer_state["critic"])
         # La sauvegarde contient aussi les anciens taux d'apprentissage : on applique ceux du réglage actuel
-        for optimizer, lr in ((ppo.actor_optimizer, config.actor_lr), (ppo.critic_optimizer, config.critic_lr)):
-            for group in optimizer.param_groups:
+        actor_lrs = [config.actor_lr, config.brake_lr]  # Direction, puis tête du frein s'il y en a une
+        for optimizer, lrs in ((ppo.actor_optimizer, actor_lrs), (ppo.critic_optimizer, [config.critic_lr])):
+            for group, lr in zip(optimizer.param_groups, lrs):
                 group["lr"] = lr
 
     log(f"Dossier de la session : {run_dir}")
@@ -274,7 +252,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
 
     try:
         while update < n_updates:
-            buffer = RolloutBuffer(config.rollout_steps, obs_shape, policy.ACTION_DIM)
+            buffer = RolloutBuffer(config.rollout_steps, obs_shape, policy.RAW_DIM)
             lag_before = env.lag_count
             started = time.perf_counter()
             phase = "l'IA apprend" if update + 1 > config.critic_warmup_updates else "échauffement du critique"
@@ -323,8 +301,9 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 "policy_loss": ppo_stats["policy_loss"], "value_loss": ppo_stats["value_loss"],
                 "kl": ppo_stats["kl"], "clip_fraction": ppo_stats["clip_fraction"],
                 "explained_variance": ppo_stats["explained_variance"],
-                # Mode « toujours à fond » : pas d'accélérateur commandé par le réseau
-                "std_steer": std[0], "std_throttle": std[1] if len(std) == 3 else float("nan"), "std_brake": std[-1],
+                # Mode « toujours à fond » : seule la direction a un écart-type, et on compte les freinages
+                "std_steer": std[0], "std_throttle": std[1] if len(std) == 3 else float("nan"),
+                "std_brake": std[2] if len(std) == 3 else float("nan"), "brake_starts": stats["brake_starts"],
                 "actor_trained": int(actor_enabled),
             }
             rows.append(row)
@@ -348,7 +327,8 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
 
             torch.save(
                 {"policy": policy.state_dict(), "update": update, "n_stack": policy.n_stack,
-                 "stack_stride": policy.stack_stride, "full_throttle": policy.full_throttle, "best_reward": best_reward,
+                 "stack_stride": policy.stack_stride, "full_throttle": policy.full_throttle,
+                 "brake_on_off": policy.full_throttle, "best_reward": best_reward,
                  "optimizer": {"actor": ppo.actor_optimizer.state_dict(), "critic": ppo.critic_optimizer.state_dict()}},
                 os.path.join(run_dir, "latest.pt"),
             )
@@ -356,7 +336,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
             log(
                 f"Maj {update:3d}/{n_updates} | {time.perf_counter() - started:5.1f}s | "
                 f"récomp/image {row['reward_per_step']:6.3f} | vitesse {row['mean_speed']:.2f} | "
-                f"frein {row['mean_brake']:.2f} | "
+                f"frein {row['mean_brake']:.2f} ({row['brake_starts']} freinages) | "
                 f"épisodes {episodes:2d} (route {reasons['off_road']}, "
                 f"arrêt {reasons['stuck']}) | KL {row['kl']:.4f} | VarExp {row['explained_variance']:.2f}"
                 f"{'' if actor_enabled else ' | échauffement du critique'}{saved}"

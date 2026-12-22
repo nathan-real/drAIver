@@ -61,7 +61,13 @@
   train_rl.py --mode frein|vitesse --max-throttle ; play_rl.py --max-throttle. Journal : colonne mean_brake.
   Ensuite : sortie de route en 2 niveaux (60 images = ~4 s, un côté ou les deux, depuis le 22/12),
   respawn_grace_frames 30, anti-boucle (EnvConfig.loop_*), brake_weight 0.5, actor_lr 1e-4, critic_warmup 10,
-  freinages d'exploration tenus (trainer.ExplorationNoise, brake_noise_hold_frames 8), keep_awake,
+  keep_awake,
+  [MAJ 22/12/2026] FREIN « FORT OU RIEN » (remplace frein sigmoïde, brake_deadzone, ExplorationNoise) : sortie frein =
+  logit de Bernoulli, tête séparée ActorCritic.brake_head (PPOConfig.brake_lr 1e-3, groupe Adam à part), départ
+  brake_start_prob 0.015. policy.BrakeHold tient le freinage EnvConfig.brake_hold_frames (8) images à brake_force (0.9).
+  Action brute (RAW_DIM=3) = [direction, frein 0/1, décision libre 0/1] ; libre=0 -> frein absent de la log-proba.
+  Direction seule gaussienne (full_throttle_std=(0.10,)). play_rl : direction sans hasard, frein tiré au sort.
+  Fichiers : clé brake_on_off ; anciens modèles full_throttle refusés (policy.check_brake_format). Journal : brake_starts.
   jeu recouvert : fenetre_jeu.fenetre_par_dessus -> screen/env.covered_by -> collect renvoie "covered" (collecte
   jetée), trainer.wait_visible/safe_reset attendent que le jeu soit visible et au premier plan,
   fenêtre de suivi rl/dashboard.py (Dashboard.update ; collect/train(monitor=) ; --sans-suivi).

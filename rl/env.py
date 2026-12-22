@@ -66,15 +66,15 @@ def resolve_pedals(throttle, brake):
 def action_to_controls(action, config=None):
     """Action du réseau (déjà bornée) -> (direction, accélérateur, frein) pour la manette.
 
-    - 2 valeurs, mode « toujours à fond » : (direction, frein). Frein au-dessus du seuil : on freine et
-      on lâche l'accélérateur ; sinon accélérateur à max_throttle et pas de frein.
+    - 2 valeurs, mode « toujours à fond » : (direction, frein 0 ou 1). 1 : frein à brake_force et
+      accélérateur relâché ; 0 : accélérateur à max_throttle et pas de frein.
     - 3 valeurs, ancien mode : (direction, accélérateur, frein), la pédale la plus enfoncée l'emporte."""
     config = config or EnvConfig()
     values = [float(value) for value in action]
     if len(values) == 2:
         steering, brake = values
-        if brake > config.brake_deadzone:
-            return steering, 0.0, brake
+        if brake > 0.5:
+            return steering, 0.0, config.brake_force
         return steering, config.max_throttle, 0.0
     steering, throttle, brake = values
     return (steering, *resolve_pedals(throttle, brake))

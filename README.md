@@ -494,6 +494,8 @@ Idée de Nathan : en conduite, on est presque toujours sur l'accélérateur, et 
 
 L'avantage : plus besoin de mesurer la vitesse pour la récompense. Puisque la voiture est à fond dès qu'elle ne freine pas, aller vite revient à **freiner le moins possible**, et le frein est connu exactement. L'agent doit trouver le compromis : freiner juste assez avant les virages pour ne pas sortir.
 
+Le frein est **« fort ou rien »** : à chaque image, le réseau donne une chance de freiner et on tire au sort. Si c'est oui, la voiture freine à 0,9 pendant environ 0,5 s (`EnvConfig.brake_force`, `brake_hold_frames`), comme dans nos propres freinages. Le RL augmente cette chance là où freiner évite une sortie. Le frein a sa propre petite tête de réseau, qui apprend plus vite que la direction (`PPOConfig.brake_lr`). Les modèles d'avant le 22/12/2026, à frein progressif, ne sont plus compatibles.
+
 L'accélérateur maximum commence à **0,6** (`--max-throttle`), car le modèle supervisé a appris à tourner à 0,4. On le monte ensuite à 0,8 puis à 1 quand l'agent s'en sort. L'ancien mode, où l'agent commande aussi l'accélérateur et est récompensé par la vitesse mesurée, reste disponible avec `--mode vitesse`.
 
 ### Récompenses et punitions
@@ -514,7 +516,7 @@ Tous les poids de récompense sont dans `RewardConfig` (`rl/config.py`). C'est l
 
 ### Du modèle supervisé à l'agent RL
 
-Le réseau garde la même architecture, avec deux changements : la première couche reçoit 4 images (12 canaux au lieu de 3), et il a deux sorties en mode « toujours à fond » (direction, frein), trois en mode « vitesse » (direction, accélérateur, frein). Les poids de `model.pth` sont copiés pour l'image courante et mis à **zéro** pour les images passées : au départ, l'agent donne **exactement la même direction que le modèle supervisé** (vérifié par un test). Ensuite l'algorithme PPO l'améliore. Un second réseau, le *critique*, apprend à juger les situations ; il s'entraîne seul pendant les 3 premières mises à jour pour ne pas dégrader l'acteur.
+Le réseau garde la même architecture, avec deux changements : la première couche reçoit 4 images (12 canaux au lieu de 3), et il a deux sorties en mode « toujours à fond » (direction, chance de freiner), trois en mode « vitesse » (direction, accélérateur, frein). Les poids de `model.pth` sont copiés pour l'image courante et mis à **zéro** pour les images passées : au départ, l'agent donne **exactement la même direction que le modèle supervisé** (vérifié par un test). Ensuite l'algorithme PPO l'améliore. Un second réseau, le *critique*, apprend à juger les situations ; il s'entraîne seul pendant les 3 premières mises à jour pour ne pas dégrader l'acteur.
 
 Après une sortie de route, la voiture est **replacée automatiquement** avec la touche de respawn du jeu (**R** au clavier ; le jeu doit avoir la main), puis la vision vérifie qu'elle est bien revenue sur la route. L'agent peut donc s'entraîner longtemps sans surveillance.
 

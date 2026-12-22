@@ -32,7 +32,7 @@ import torch
 from rl.calibration import Calibration
 from rl.config import BC_MODEL_PATH, CALIBRATION_PATH, RL_MODEL_PATH, RUNS_DIR, EnvConfig, PPOConfig
 from rl.env import DrivingEnv
-from rl.policy import build_policy, new_policy
+from rl.policy import build_policy, check_brake_format, new_policy
 from rl.reward import RewardTracker
 from rl.trainer import NoControl, train
 from rl.vision import RoadAnalyzer
@@ -81,6 +81,7 @@ def main():
     start_update, optimizer_state, best_reward = 0, None, -float("inf")
     if args.resume:
         checkpoint = torch.load(args.resume, map_location=device)
+        check_brake_format(checkpoint, args.resume)
         full_throttle = checkpoint.get("full_throttle", False)
         if full_throttle != env_config.full_throttle:
             raise SystemExit(f"La session reprise est en mode {'frein' if full_throttle else 'vitesse'} : "
