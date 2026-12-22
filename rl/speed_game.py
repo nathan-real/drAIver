@@ -22,15 +22,18 @@ AHEAD_MODEL = "model_virage.pth"
 
 
 class SteadyCapture:
-    """Capture qui survit à un changement de taille de la fenêtre du jeu : elle la replace et continue.
+    """Capture qui survit à un changement d'écran ou de taille de la fenêtre du jeu : elle la replace et continue.
 
-    Sans cela, une fenêtre redimensionnée par erreur arrête toute la session (arrivé le 23/12/2026)."""
+    Sans cela, se connecter avec Moonlight arrête toute la session (23/12/2026) : le serveur crée un écran virtuel
+    aux dimensions du téléphone, et Windows y déplace et réduit la fenêtre."""
 
     def __init__(self, source=None, replace=None, sleep=time.sleep):
         """source, replace : remplacés par des faux dans les tests."""
         import fenetre_jeu
 
-        self.error, self.sleep = fenetre_jeu.ErreurFenetre, sleep
+        from mss.exception import ScreenShotError
+
+        self.window_error, self.screen_error, self.sleep = fenetre_jeu.ErreurFenetre, ScreenShotError, sleep
         self.source = source or fenetre_jeu.CaptureJeu()
         self.replace = replace or (lambda: fenetre_jeu.placer_fenetre(self.source.hwnd))
         self.broken = self.disturbed = False
@@ -41,20 +44,26 @@ class SteadyCapture:
                 frame = self.source.grab()
                 self.broken = False
                 return frame
-            except self.error as error:
+            except (self.window_error, self.screen_error) as error:
                 if not self.broken:
-                    print(f"\n{error}\nJe replace la fenêtre.")
+                    print(f"\nCapture interrompue : {error}\nJe replace la fenêtre du jeu.")
                 self.broken = self.disturbed = True
                 try:
                     self.replace()
-                except self.error:
+                    if isinstance(error, self.screen_error):
+                        self.reopen()  # L'ancien écran n'existe plus
+                except (self.window_error, self.screen_error):
                     self.sleep(1.0)  # Fenêtre réduite, en plein écran ou fermée : nouvel essai
+
+    def reopen(self):
+        self.sleep(1.0)  # Le temps que Windows finisse de changer d'écran
+        self.source = type(self.source)()
 
     def problem(self):
         """Message si la taille a changé depuis le dernier appel (même si c'est déjà réparé), sinon None."""
         if self.broken or self.disturbed:
             self.disturbed = self.broken
-            return "Slow Roads, mauvaise taille"
+            return "Slow Roads, écran ou taille modifiés"
         return None
 
 

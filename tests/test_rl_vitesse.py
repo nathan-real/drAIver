@@ -174,6 +174,23 @@ def test_resized_window_does_not_stop_the_session():
     assert capture.grab() == "image" and len(waits) == 2
     assert capture.problem() and capture.problem() is None  # Signalé une fois : la collecte est abandonnée
 
+    from mss.exception import ScreenShotError
+
+    class LostScreen(Source):
+        made = 0
+
+        def __init__(self):
+            LostScreen.made += 1
+            self.number = LostScreen.made
+
+        def grab(self):
+            if self.number == 1:
+                raise ScreenShotError("essai : écran disparu")
+            return "nouvel écran"
+
+    capture = SteadyCapture(LostScreen(), lambda: None, waits.append)
+    assert capture.grab() == "nouvel écran" and LostScreen.made == 2 and capture.problem()
+
 
 def test_game_world_matches_main():
     """Mêmes directions que main.py sur une vraie image, et lecture assez rapide."""

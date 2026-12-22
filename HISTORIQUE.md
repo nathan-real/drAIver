@@ -823,7 +823,7 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 
 **Longue session (23/12/2026), route de graine `210b05da` :** choisie différente de la route des mesures (`6a461b66`), pour ne pas tester l'IA sur une route apprise. Les mises à jour 1 à 5 viennent de l'essai court, dont la graine n'a pas été notée.
 
-- Arrêt à la mise à jour 11 : la fenêtre du jeu a changé de taille (1078 au lieu de 1280 pixels de large). Le programme se met maintenant en pause et replace la fenêtre au lieu de s'arrêter.
+- Arrêt à la mise à jour 11 : la fenêtre du jeu est passée à 1078 pixels de large. **Cause :** connexion avec Moonlight, téléphone en portrait. Le serveur a créé un écran virtuel de 1080 × 1920 et Windows y a réduit la fenêtre. Le programme se met maintenant en pause et replace la fenêtre au lieu de s'arrêter. Mieux vaut quand même ne pas se connecter pendant un entraînement.
 - Mises à jour 6 à 11 : de 69 à 73 km/h, 3 sorties en 14 min. Trop court pour conclure.
 
 **Décision / suite :** longue session de 160 mises à jour, puis comparaison avec la règle seule et avec Nathan sur les mêmes 6,5 km.
