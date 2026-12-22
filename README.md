@@ -568,6 +568,8 @@ uv run python play_rl_vitesse.py --km 6.5                               # le RL,
 uv run python play_rl_vitesse.py --km 6.5 --rule                        # la règle seule, pour comparer
 ```
 
+Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix de l'IA, vitesse, sorties. `--sans-suivi` la retire.
+
 ### Ce qui reste à valider dans le vrai jeu
 
 - **Le respawn** : touche R, validé dans le jeu le 19/12/2026.

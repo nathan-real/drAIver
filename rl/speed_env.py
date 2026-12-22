@@ -83,6 +83,7 @@ class SpeedEnv:
         self.offset = 0.0
         self.lag_count = 0
         self.on_frame = None  # Fonction appelée à chaque image : lecture du clavier, journal
+        self.monitor = None  # Fenêtre de suivi en direct (rl/speed_dashboard.py)
         self._next_tick = 0.0
         self.history = deque(maxlen=max(HISTORY_LAGS) + 1)
 
@@ -182,10 +183,10 @@ class SpeedEnv:
         cfg = self.config
         self.offset = float(np.clip(action, -1.0, 1.0)) * cfg.offset_scale
         progress, speeds, targets, brakes = 0.0, [], [], []
-        exits, reason = 0, ""
+        exits, shown, reason = 0, 0, ""
 
         for _ in range(cfg.decision_frames):
-            r, speed, _, brake = self._frame()
+            r, speed, gas, brake = self._frame()
             self.frames_since_respawn += 1
             speeds.append(speed)
             targets.append(self.rule.target)
@@ -205,8 +206,8 @@ class SpeedEnv:
             if self.one_off == 0:
                 self.exit_counted = False
             # Pas de points hors route : l'herbe fausse aussi l'estimation de la vitesse
-            if self.both_off == 0 and not self.exit_counted:
-                progress += speed / 100
+            points = speed / 100 if self.both_off == 0 and not self.exit_counted else 0.0
+            progress += points
 
             if self.one_off >= cfg.respawn_frames:
                 reason = "off_road"
@@ -214,11 +215,17 @@ class SpeedEnv:
                 reason = "stuck"
                 if not self.exit_counted:
                     exits += 1
+            if self.monitor is not None:
+                new = exits - shown
+                self.monitor.frame(r, speed, self.rule.target, self.offset, gas, brake,
+                                   points - cfg.exit_penalty * new, new, reason)
+                shown = exits
             if reason:
                 break
 
         reward = progress / cfg.decision_frames - cfg.exit_penalty * exits
         info = {"reason": reason, "exits": exits, "kmh": float(np.mean(speeds)), "target": float(np.mean(targets)),
                 "brake": float(np.mean(brakes)), "offset": self.offset, "progress": progress / cfg.decision_frames,
-                "frames": len(speeds)}
+                "frames": len(speeds), "steering": r.steering, "ahead": r.ahead, "road_left": r.road_left,
+                "road_right": r.road_right}
         return self.observation(), reward, bool(reason), info

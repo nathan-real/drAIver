@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--model", default=BEST_MODEL)
     parser.add_argument("--rule", action="store_true", help="La règle seule, pour comparer")
     parser.add_argument("--km", type=float, default=0, help="S'arrêter après cette distance (0 : ne pas s'arrêter)")
+    parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     args = parser.parse_args()
 
@@ -62,6 +63,8 @@ def main():
     def choose(obs):
         return (0.0 if args.rule else policy.act(torch.from_numpy(obs).unsqueeze(0), True)[0].item()), None
 
+    name = "règle seule" if args.rule else args.model
+    monitor = None
     if args.sim:
         from rl.speed_sim import ToyWorld
 
@@ -72,11 +75,16 @@ def main():
         from rl.windows_io import keep_awake
 
         keep_awake()
+        if not args.sans_suivi:
+            from rl.speed_dashboard import SpeedDashboard
+
+            monitor = SpeedDashboard()
+            monitor.status = f"Conduite : {name}"
         world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu"), PlayControl()
         countdown()
 
     env = SpeedEnv(world, config)
-    name = "règle seule" if args.rule else args.model
+    env.monitor = monitor
     os.makedirs("journaux", exist_ok=True)
     path = os.path.join("journaux", time.strftime("rl_vitesse_%Y%m%d_%H%M%S.csv"))
     infos, km, started = [], 0.0, world.clock()
@@ -91,8 +99,8 @@ def main():
                 infos.append(info)
                 km += info["kmh"] / 3600 * info["frames"] * FRAME_TIME
                 writer.writerow([round(world.clock() - started, 2), round(km, 3), round(info["kmh"], 1),
-                                 round(info["target"], 1), round(info["offset"], 1), round(env.last.steering, 3),
-                                 round(env.last.ahead, 3), round(info["brake"], 2), info["exits"], info["reason"],
+                                 round(info["target"], 1), round(info["offset"], 1), round(info["steering"], 3),
+                                 round(info["ahead"], 3), round(info["brake"], 2), info["exits"], info["reason"],
                                  getattr(control, "seen", 0)])
                 if info["exits"]:
                     print(f"Sortie détectée à {km:.2f} km ({info['kmh']:.0f} km/h)")
@@ -105,6 +113,8 @@ def main():
             pass
         finally:
             env.close()
+            if monitor is not None:
+                monitor.close()
     if infos:
         total = summarize(infos)
         clock = world.clock() - started

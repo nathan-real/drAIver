@@ -65,7 +65,7 @@ def restart(env, control, log):
     failures = 0
     while True:
         try:
-            obs = safe_reset(env, control, log)
+            obs = safe_reset(env, control, log, env.monitor)
             if obs is None:
                 raise Stopped
             return obs
@@ -73,7 +73,7 @@ def restart(env, control, log):
             log(f"\n{error}")
             failures += 1
             if failures % 4:
-                unblock(env, None, log, "Respawn refusé.")
+                unblock(env, env.monitor, log, "Respawn refusé.")
             else:
                 env.world.neutral()
                 log("Remettez la voiture sur la route à la main, puis appuyez sur Entrée.")
@@ -122,6 +122,8 @@ def drive(env, choose, decisions, control, log, obs=None, guard=None):
                 raise Stopped
             if command == "pause":
                 log("\nPause. Entrée pour reprendre, Échap pour arrêter.")
+                if env.monitor is not None:
+                    env.monitor.update(status="Pause : Entrée pour reprendre, Échap pour arrêter")
                 if control.wait_resume() == "stop":
                     raise Stopped
             obs = restart(env, control, log)
@@ -131,7 +133,7 @@ def drive(env, choose, decisions, control, log, obs=None, guard=None):
             continue
         done += 1
         if guard.step(info["reason"]):
-            unblock(env, None, log, "La voiture semble coincée.")
+            unblock(env, env.monitor, log, "La voiture semble coincée.")
         if terminated:
             next_obs = restart(env, control, log)
         yield obs, extra, reward, info, next_obs
@@ -209,6 +211,9 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
     obs, guard, plot = None, LoopGuard(env.config), None
     try:
         while update < n_updates:
+            if env.monitor is not None:
+                phase = "l'IA apprend" if update >= config.critic_warmup_updates else "échauffement"
+                env.monitor.status = f"Mise à jour {update + 1}/{n_updates} ({phase})"
             buffer, infos, decisions = RolloutBuffer(config.rollout_steps, (OBS_SIZE,), 1, np.float32), [], []
             lag = env.lag_count
             while not buffer.is_full():
@@ -223,11 +228,9 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                     buffer.add(seen, raw, log_prob, value, reward * REWARD_SCALE, False)
                     infos.append(info)
                     decisions.append({"update": update + 1, "mean_offset": round(mean * env.config.offset_scale, 1),
-                                      "steering": round(env.last.steering, 3), "ahead": round(env.last.ahead, 3),
-                                      "road_left": round(env.last.road_left, 2),
-                                      "road_right": round(env.last.road_right, 2), "reason": info["reason"],
-                                      "exits": info["exits"],
-                                      **{k: round(info[k], 2) for k in ("kmh", "target", "offset", "brake")}})
+                                      "reason": info["reason"], "exits": info["exits"],
+                                      **{k: round(info[k], 2) for k in ("kmh", "target", "offset", "brake", "steering",
+                                                                        "ahead", "road_left", "road_right")}})
 
             update += 1
             with torch.no_grad():
@@ -243,6 +246,9 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                    "value_loss": stats["value_loss"], "explained_variance": stats["explained_variance"],
                    "actor_trained": int(trained)}
             rows.append(row)
+            if env.monitor is not None:
+                env.monitor.summary = (f"Mise à jour {update} : {row['kmh']:.0f} km/h, {row['exits']} sortie(s), "
+                                       f"écart moyen {row['offset_mean']:+.1f} km/h")
             _append(os.path.join(run_dir, "log.csv"), LOG_FIELDS, [row])
             _append(os.path.join(run_dir, "decisions.csv"), DECISION_FIELDS, decisions)
             if verdict and best_path:

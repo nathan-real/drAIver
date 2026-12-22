@@ -123,6 +123,29 @@ def test_train_save_and_resume():
             assert len(file.readlines()) == 5
 
 
+def test_dashboard_follows_the_drive():
+    import time
+
+    from rl.speed_dashboard import SpeedDashboard
+    from rl.trainer import unblock
+
+    env = SpeedEnv(FixedWorld(lambda i: (1.0, 1.0) if i < 60 else (0.0, 0.4)))
+    env.monitor = monitor = SpeedDashboard()
+    monitor.status = "Mise à jour 1/160 (échauffement)"
+    started = time.perf_counter()
+    list(drive(env, lambda obs: (0.5, None), 14, NoControl(), lambda *a: None))
+    duration = (time.perf_counter() - started) / (14 * 8)
+    cv2_image = monitor.last_image.copy()
+    unblock(env, monitor, lambda *a: None, "essai")
+    monitor.close()
+    print(f"  dessin : {1000 * duration:.0f} ms par image")
+    assert monitor.exits == 1 and monitor.km > 0 and duration < 0.04
+    if os.environ.get("SUIVI_PNG"):
+        import cv2
+
+        cv2.imwrite(os.environ["SUIVI_PNG"], cv2_image)
+
+
 def test_game_world_matches_main():
     """Mêmes directions que main.py sur une vraie image, et lecture assez rapide."""
     import time

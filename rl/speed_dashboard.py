@@ -1,0 +1,110 @@
+"""Fenêtre de suivi en direct du RL de vitesse, à droite du jeu (même style que rl/dashboard.py)."""
+
+from collections import deque
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw
+
+from .config import FRAME_TIME
+from .dashboard import (BACKGROUND, BLUE, GREEN, HEIGHT, MUTED, ORANGE, POSITION, REASONS, RED, TEXT, WIDTH, WINDOW,
+                        Dashboard)
+
+LINE = (60, 64, 70)
+MAX_KMH = 140
+
+
+class SpeedDashboard(Dashboard):
+    def __init__(self, position=POSITION, history_s=20):
+        self.speeds = deque(maxlen=round(history_s / FRAME_TIME))  # (vitesse, vitesse visée)
+        self.status = self.summary = self.event = ""
+        self.km = self.seconds = 0.0
+        self.exits = self.respawns = 0
+        self.values = None
+        super().__init__(position)
+
+    def update(self, *args, status=""):
+        """Message seul (pause, déblocage...), avec les mêmes arguments que Dashboard.update."""
+        self._draw(status or (args[9] if len(args) > 9 else "") or self.status)
+
+    def frame(self, reading, speed, target, offset, gas, brake, points, exits, reason):
+        """Appelée par SpeedEnv à chaque image."""
+        self.values = (reading, speed, target, offset, gas, brake, points)
+        self.speeds.append((speed, target))
+        self.km += speed / 3600 * FRAME_TIME
+        self.seconds += FRAME_TIME
+        if exits:
+            self.exits += exits
+            self.event = f"Dernière sortie : à {self.km:.1f} km, {speed:.0f} km/h quand elle a été comptée"
+        self.respawns += bool(reason)
+        self._draw(self.status + (f" | touche R : {REASONS.get(reason, reason)}" if reason else ""))
+
+    def _draw(self, status):
+        image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
+        draw, f = ImageDraw.Draw(image), self.fonts
+        draw.text((20, 14), "RL de vitesse : ce que fait l'IA", font=f["title"], fill=TEXT)
+        draw.text((20, 44), status, font=f["text"], fill=MUTED)
+
+        if self.values is not None:
+            r, speed, target, offset, gas, brake, points = self.values
+            # --- Le choix de l'IA
+            word = "comme la règle" if abs(offset) < 2 else "plus vite que la règle" if offset > 0 else "moins vite"
+            draw.text((20, 76), f"Choix de l'IA : {word}", font=f["bold"], fill=TEXT)
+            draw.text((440, 70), f"{offset:+.0f} km/h", font=f["big"], fill=ORANGE)
+            self._bar(draw, 20, 106, 520, 18, offset, -30, 30, ORANGE, centered=True)
+            draw.text((20, 134), f"Vitesse {speed:.0f} km/h", font=f["bold"], fill=BLUE)
+            draw.text((290, 134), f"Visée {target:.0f} km/h", font=f["bold"], fill=GREEN)
+            self._bar(draw, 20, 160, 520, 18, speed, 0, MAX_KMH, BLUE)
+            mark = 20 + min(target, MAX_KMH) / MAX_KMH * 520
+            draw.line([mark, 154, mark, 184], fill=GREEN, width=3)
+
+            # --- Commandes : volant (model.pth) et pédales (règle)
+            draw.line([20, 196, WIDTH - 20, 196], fill=LINE)
+            rows = (("Volant (model.pth)", r.steering, -1, BLUE), ("Virage annoncé", r.ahead, -1, MUTED),
+                    ("Accélérateur", gas, 0, GREEN), ("Frein", brake, 0, RED))
+            for i, (label, value, low, color) in enumerate(rows):
+                y = 206 + 30 * i
+                draw.text((20, y), label, font=f["text"], fill=TEXT)
+                self._bar(draw, 200, y + 4, 300, 14, value, low, 1, color, centered=low < 0)
+                draw.text((515, y), f"{value:+.2f}" if low < 0 else f"{value:.2f}", font=f["text"], fill=color)
+
+            # --- Route
+            draw.line([20, 334, WIDTH - 20, 334], fill=LINE)
+            draw.text((20, 342), "Route vue devant les roues", font=f["bold"], fill=TEXT)
+            if min(r.road_left, r.road_right) < 0.5:
+                draw.text((400, 342), "HORS ROUTE", font=f["bold"], fill=RED)
+            for i, (label, value) in enumerate((("gauche", r.road_left), ("droite", r.road_right))):
+                x = 20 + i * 290
+                draw.text((x, 368), f"{label} : {value * 100:.0f} %", font=f["text"], fill=TEXT)
+                self._bar(draw, x, 394, 250, 14, value, 0, 1, GREEN if value >= 0.5 else RED)
+            draw.text((20, 418), f"Points de cette image : {points:+.2f}", font=f["text"],
+                      fill=GREEN if points > 0 else RED if points < 0 else MUTED)
+
+        # --- Bilan depuis l'ouverture de la fenêtre
+        draw.line([20, 450, WIDTH - 20, 450], fill=LINE)
+        mean = self.km / self.seconds * 3600 if self.seconds else 0
+        draw.text((20, 458), f"{self.km:.1f} km en {self.seconds / 60:.0f} min | {mean:.0f} km/h de moyenne",
+                  font=f["bold"], fill=TEXT)
+        draw.text((20, 482), f"Sorties : {self.exits}    Respawns : {self.respawns}", font=f["bold"],
+                  fill=RED if self.exits else TEXT)
+        draw.text((20, 508), self.event, font=f["small"], fill=MUTED)
+        draw.text((20, 530), self.summary, font=f["small"], fill=MUTED)
+
+        # --- Courbe : vitesse (bleu) et vitesse visée (vert)
+        draw.text((20, 556), "20 dernières secondes : vitesse (bleu), vitesse visée (vert)", font=f["small"], fill=MUTED)
+        left, top, right, bottom = 20, 580, WIDTH - 20, HEIGHT - 16
+        draw.rectangle([left, top, right, bottom], outline=LINE)
+        for kmh in (50, 100):
+            y = bottom - kmh / MAX_KMH * (bottom - top)
+            draw.line([left, y, right, y], fill=LINE)
+            draw.text((left + 4, y - 18), f"{kmh}", font=f["small"], fill=MUTED)
+        if len(self.speeds) > 1:
+            curves = np.clip(np.array(self.speeds), 0, MAX_KMH)
+            xs = left + np.arange(len(curves)) / (self.speeds.maxlen - 1) * (right - left)
+            for column, color in ((1, GREEN), (0, BLUE)):
+                ys = bottom - curves[:, column] / MAX_KMH * (bottom - top)
+                draw.line(list(zip(xs.tolist(), ys.tolist())), fill=color, width=2)
+
+        self.last_image = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+        cv2.imshow(WINDOW, self.last_image)
+        cv2.waitKey(1)

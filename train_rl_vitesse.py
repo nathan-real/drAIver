@@ -38,6 +38,7 @@ def main():
     parser.add_argument("--updates", type=int, default=160, help="Nombre total de mises à jour (~2 min 20 chacune)")
     parser.add_argument("--output", default=None, help=f"Meilleur modèle (défaut : {BEST_MODEL}, rien avec --sim)")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
+    parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
 
@@ -50,6 +51,7 @@ def main():
         config = SpeedConfig(**checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
         print(f"Reprise à la mise à jour {checkpoint['update']}")
 
+    monitor = None
     if args.sim:
         from rl.speed_sim import ToyWorld
 
@@ -59,11 +61,19 @@ def main():
         from rl.windows_io import KeyboardControl, keep_awake
 
         keep_awake()
+        if not args.sans_suivi:
+            from rl.speed_dashboard import SpeedDashboard
+
+            monitor = SpeedDashboard()  # Avant le clic sur le jeu : sa création peut prendre la main
         world = GameWorld("cuda" if torch.cuda.is_available() else "cpu")
         control, output = KeyboardControl(), args.output or BEST_MODEL
         countdown()
-    train(SpeedEnv(world, config), SpeedPolicy(), speed_ppo_config(), best_path=output, n_updates=args.updates,
+    env = SpeedEnv(world, config)
+    env.monitor = monitor
+    train(env, SpeedPolicy(), speed_ppo_config(), best_path=output, n_updates=args.updates,
           control=control, checkpoint=checkpoint)
+    if monitor is not None:
+        monitor.close()
 
 
 if __name__ == "__main__":
