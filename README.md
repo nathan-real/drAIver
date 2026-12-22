@@ -137,7 +137,7 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 - **Manette physique :** éteignez-la, sinon le jeu risque de la lire à la place de la manette virtuelle.
 - **Pendant la conduite :** gardez une main sur Entrée. Si la voiture part dans l'herbe, un appui vous rend immédiatement le contrôle.
 - **Vitesse :** elle se règle avec `THROTTLE`, en haut de `main.py`, réglé à `0.4`. Une vitesse plus basse facilite les virages.
-- **Vitesse variable (à l'essai) :** `uv run python main.py --speed-rule` roule plus vite en ligne droite (0,6), ralentit quand le modèle braque et donne un coup de frein dans les virages serrés. Réglages dans `regle_vitesse.py`.
+- **Vitesse variable (à l'essai) :** `uv run python main.py --speed-rule` roule à 0,4 en ligne droite, ralentit quand le modèle braque et donne un coup de frein dans les virages serrés. Réglages dans `regle_vitesse.py`.
 - **`Lag detected` :** si ce message s'affiche souvent, la machine n'arrive pas à tenir les 15 images/s. Fermez les autres applications.
 
 ### Enregistrer de nouvelles données

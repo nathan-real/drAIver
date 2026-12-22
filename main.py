@@ -17,7 +17,7 @@ THROTTLE = 0.4  # Accélérateur fixe : à baisser si la voiture rate les virage
 parser = argparse.ArgumentParser(description="Fait conduire le modèle supervisé dans le jeu.")
 parser.add_argument("--model", default=MODEL_PATH, help="Fichier du modèle (défaut : model.pth)")
 parser.add_argument("--speed-rule", action="store_true",
-                    help="Vitesse variable : plus vite en ligne droite, ralentit et freine en virage (regle_vitesse.py)")
+                    help="Vitesse variable : ralentit et freine en virage (regle_vitesse.py)")
 parser.add_argument("--no-brake", action="store_true",
                     help="Avec --speed-rule : même accélérateur, mais sans les coups de frein (pour comparer)")
 args = parser.parse_args()
