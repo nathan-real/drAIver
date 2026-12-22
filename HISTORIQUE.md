@@ -587,6 +587,8 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - Les anciens modèles RL ne sont plus compatibles (refusés avec un message clair) ; on repart de zéro de toute façon. 39/39 tests.
 - **Limite :** dans le mini-jeu, le signal est évident et la direction ne compte pas. Le vrai jeu sera plus difficile. Rien n'a encore été essayé dans Slow Roads.
 
+**Choix du meilleur modèle :** `model_rl.pth` est maintenant gardé sur la récompense moyenne des 5 dernières mises à jour, au lieu d'une seule. Exemple dans la session 63–100 : la mise à jour 85 avait été choisie pour son score de 0,82, alors que ses voisines faisaient 0,54 à 0,74 ; c'était surtout une portion de route facile. Avec la moyenne, ce serait la 89 (0,70 en moyenne). Le journal et la courbe montrent aussi cette moyenne. 40/40 tests.
+
 **Suite :** enregistrer des clips de forêt (et de ponts si on en trouve), puis réentraîner le modèle supervisé.
 
 ---

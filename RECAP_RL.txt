@@ -68,6 +68,7 @@
   Action brute (RAW_DIM=3) = [direction, frein 0/1, décision libre 0/1] ; libre=0 -> frein absent de la log-proba.
   Direction seule gaussienne (full_throttle_std=(0.10,)). play_rl : direction sans hasard, frein tiré au sort.
   Fichiers : clé brake_on_off ; anciens modèles full_throttle refusés (policy.check_brake_format). Journal : brake_starts.
+  meilleur modèle : trainer.BestModelTracker, moyenne des 5 dernières maj (best_window), clé recent_rewards, colonne reward_average.
   jeu recouvert : fenetre_jeu.fenetre_par_dessus -> screen/env.covered_by -> collect renvoie "covered" (collecte
   jetée), trainer.wait_visible/safe_reset attendent que le jeu soit visible et au premier plan,
   fenêtre de suivi rl/dashboard.py (Dashboard.update ; collect/train(monitor=) ; --sans-suivi).

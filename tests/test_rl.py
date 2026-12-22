@@ -677,6 +677,19 @@ def test_wait_visible_needs_focus_and_can_be_stopped():
     assert wait_visible(env, Control(env, stop_at=2), lambda *a: None, sleep=lambda s: None) == "stop"
 
 
+def test_best_model_is_chosen_on_a_moving_average():
+    from rl.trainer import BestModelTracker
+
+    tracker = BestModelTracker(window=3)
+    assert [tracker.update(r) for r in (0.6, 0.6, 0.6)] == ["provisoire", "provisoire", "meilleur"]
+    # Un coup de chance isolé (0,9) dans une période moins bonne ne suffit plus
+    assert [tracker.update(r) for r in (0.4, 0.3, 0.9)] == ["", "", ""] and abs(tracker.best - 0.6) < 1e-9
+    assert tracker.update(0.7) == "meilleur"  # (0,3 + 0,9 + 0,7) / 3 = 0,633
+    # Reprise d'une session : le record et les dernières récompenses sont retrouvés
+    resumed = BestModelTracker(3, tracker.best, list(tracker.recent))
+    assert abs(resumed.average - tracker.average) < 1e-9 and resumed.update(0.1) == ""
+
+
 def test_training_loop_runs_in_full_throttle_mode():
     torch.manual_seed(0)
     env_config = dataclasses.replace(EnvConfig(), full_throttle=True, max_throttle=0.6)

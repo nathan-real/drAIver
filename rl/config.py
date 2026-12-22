@@ -195,6 +195,10 @@ class PPOConfig:
     # le critique n'expliquait que 15 % des écarts de récompense (étape 15)
     critic_warmup_updates: int = 10
 
+    # Meilleur modèle (model_rl.pth) : choisi sur la récompense moyenne des N dernières mises à jour. Une seule
+    # mise à jour (~68 s de conduite) dépend trop de la portion de route : une ligne droite suffisait à gagner
+    best_window: int = 5
+
     # Bruit d'exploration initial (écart-type) : direction, accélérateur, frein
     init_std: tuple = (0.10, 0.15, 0.10)
     # Mode « toujours à fond » : direction seule (le frein est un tirage au sort, sans écart-type)

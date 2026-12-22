@@ -514,6 +514,8 @@ La **vitesse** vient du défilement du sol d'une image à l'autre (flux optique)
 
 Tous les poids de récompense sont dans `RewardConfig` (`rl/config.py`). C'est là qu'on règle l'équilibre. En mode « toujours à fond » : si le frein coûte trop peu (`brake_weight`), l'agent freine par prudence et roule au pas ; s'il coûte trop cher, il ne freine jamais et sort dans les virages. Le frein moyen est suivi dans `rl_runs/<session>/progress.png`.
 
+`model_rl.pth` est la version de l'agent gardée quand la récompense moyenne des 5 dernières mises à jour bat son record (`PPOConfig.best_window`). Toutes les versions restent dans `rl_runs/<session>/policy_XXX.pth`.
+
 ### Du modèle supervisé à l'agent RL
 
 Le réseau garde la même architecture, avec deux changements : la première couche reçoit 4 images (12 canaux au lieu de 3), et il a deux sorties en mode « toujours à fond » (direction, chance de freiner), trois en mode « vitesse » (direction, accélérateur, frein). Les poids de `model.pth` sont copiés pour l'image courante et mis à **zéro** pour les images passées : au départ, l'agent donne **exactement la même direction que le modèle supervisé** (vérifié par un test). Ensuite l'algorithme PPO l'améliore. Un second réseau, le *critique*, apprend à juger les situations ; il s'entraîne seul pendant les 3 premières mises à jour pour ne pas dégrader l'acteur.

@@ -7,7 +7,7 @@ reset() / step() (le vrai jeu via DrivingEnv, ou le simulateur).
 import csv
 import os
 import time
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime
 
 import matplotlib
@@ -23,7 +23,7 @@ from .policy import BrakeHold, save_policy
 from .ppo import PPO, RolloutBuffer
 
 LOG_FIELDS = [
-    "update", "total_steps", "reward_per_step", "mean_speed", "mean_brake", "episodes", "mean_episode_length",
+    "update", "total_steps", "reward_per_step", "reward_average", "mean_speed", "mean_brake", "episodes", "mean_episode_length",
     "off_road", "stuck", "timeout", "lag", "policy_loss", "value_loss", "kl",
     "clip_fraction", "explained_variance", "std_steer", "std_throttle", "std_brake", "brake_starts", "actor_trained",
 ]
@@ -201,7 +201,9 @@ def save_progress_plot(rows, path):
         return
     updates = [row["update"] for row in rows]
     figure, axes = plt.subplots(1, 4, figsize=(20, 4))
-    axes[0].plot(updates, [row["reward_per_step"] for row in rows])
+    axes[0].plot(updates, [row["reward_per_step"] for row in rows], alpha=0.4, label="Chaque mise à jour")
+    axes[0].plot(updates, [row["reward_average"] for row in rows], label="Moyenne glissante (choix du meilleur)")
+    axes[0].legend()
     axes[0].set_title("Récompense moyenne par image")
     axes[1].plot(updates, [row["mean_speed"] for row in rows])
     axes[1].set_title("Vitesse moyenne estimée (1 = vitesse de référence)")
@@ -217,8 +219,34 @@ def save_progress_plot(rows, path):
     plt.close(figure)
 
 
+class BestModelTracker:
+    """Décide quand garder l'IA actuelle comme « meilleur modèle » (model_rl.pth).
+
+    Le score est la récompense moyenne des `window` dernières mises à jour où l'acteur apprend. Tant qu'il y en a
+    moins, l'IA actuelle est gardée à titre provisoire, sans fixer de record."""
+
+    def __init__(self, window, best=-float("inf"), recent=()):
+        self.best = best
+        self.recent = deque(recent, maxlen=max(1, window))
+
+    @property
+    def average(self):
+        return sum(self.recent) / len(self.recent) if self.recent else float("nan")
+
+    def update(self, reward):
+        """Ajoute la récompense d'une mise à jour. Retourne "" (ne rien garder), "provisoire" ou "meilleur"."""
+        self.recent.append(reward)
+        if len(self.recent) < self.recent.maxlen:
+            return "provisoire"
+        if self.average > self.best:
+            self.best = self.average
+            return "meilleur"
+        return ""
+
+
 def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_updates=100,
-          control=None, log=print, start_update=0, optimizer_state=None, best_reward=-float("inf"), monitor=None):
+          control=None, log=print, start_update=0, optimizer_state=None, best_reward=-float("inf"), recent_rewards=(),
+          monitor=None):
     """Entraîne `policy` par PPO. Retourne la liste des lignes du journal.
 
     monitor : fenêtre de suivi en direct (rl/dashboard.py), ou None."""
@@ -248,6 +276,7 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
         return []
     obs_shape = obs.shape
     rows, total_steps = [], 0
+    tracker = BestModelTracker(config.best_window, best_reward, recent_rewards)
     update = start_update
 
     try:
@@ -287,10 +316,13 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
 
             std = torch.clamp(policy.log_std, min=policy.min_log_std).exp().detach().cpu().numpy()
             reasons, episodes = stats["reasons"], stats["episodes"]
+            # Pendant l'échauffement, l'IA ne change pas : ces mises à jour ne comptent pas
+            verdict = tracker.update(stats["rewards"] / buffer.size) if actor_enabled else ""
             row = {
                 "update": update,
                 "total_steps": total_steps,
                 "reward_per_step": stats["rewards"] / buffer.size,
+                "reward_average": tracker.average,
                 "mean_speed": stats["speed"] / buffer.size,
                 "mean_brake": stats["brake"] / buffer.size,
                 "episodes": episodes,
@@ -316,26 +348,26 @@ def train(env, policy, config, run_dir=None, best_model_path="model_rl.pth", n_u
                 writer.writerow(row)
             save_progress_plot(rows, os.path.join(run_dir, "progress.png"))
 
-            # Meilleur modèle : plus forte récompense moyenne par image (on attend la fin de l'échauffement)
+            # Meilleur modèle : plus forte récompense moyenne sur les dernières mises à jour (BestModelTracker)
             saved = ""
-            if actor_enabled and row["reward_per_step"] > best_reward:
-                best_reward = row["reward_per_step"]
+            if verdict:
                 save_policy(policy, best_model_path)
-                saved = " | meilleur modèle sauvegardé"
+                saved = " | meilleur modèle sauvegardé" if verdict == "meilleur" else " | modèle provisoire sauvegardé"
             # Une copie de l'IA à chaque mise à jour : on peut revenir à n'importe quel moment de la session
             save_policy(policy, os.path.join(run_dir, f"policy_{update:03d}.pth"))
 
             torch.save(
                 {"policy": policy.state_dict(), "update": update, "n_stack": policy.n_stack,
                  "stack_stride": policy.stack_stride, "full_throttle": policy.full_throttle,
-                 "brake_on_off": policy.full_throttle, "best_reward": best_reward,
+                 "brake_on_off": policy.full_throttle, "best_reward": tracker.best,
+                 "recent_rewards": list(tracker.recent),
                  "optimizer": {"actor": ppo.actor_optimizer.state_dict(), "critic": ppo.critic_optimizer.state_dict()}},
                 os.path.join(run_dir, "latest.pt"),
             )
 
             log(
                 f"Maj {update:3d}/{n_updates} | {time.perf_counter() - started:5.1f}s | "
-                f"récomp/image {row['reward_per_step']:6.3f} | vitesse {row['mean_speed']:.2f} | "
+                f"récomp/image {row['reward_per_step']:6.3f} (moyenne {row['reward_average']:.3f}) | vitesse {row['mean_speed']:.2f} | "
                 f"frein {row['mean_brake']:.2f} ({row['brake_starts']} freinages) | "
                 f"épisodes {episodes:2d} (route {reasons['off_road']}, "
                 f"arrêt {reasons['stuck']}) | KL {row['kl']:.4f} | VarExp {row['explained_variance']:.2f}"

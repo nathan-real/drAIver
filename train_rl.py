@@ -78,7 +78,7 @@ def main():
         )
 
     # ---- Politique : reprise d'une session ou départ du modèle supervisé
-    start_update, optimizer_state, best_reward = 0, None, -float("inf")
+    start_update, optimizer_state, best_reward, recent_rewards = 0, None, -float("inf"), ()
     if args.resume:
         checkpoint = torch.load(args.resume, map_location=device)
         check_brake_format(checkpoint, args.resume)
@@ -89,6 +89,7 @@ def main():
         policy = new_policy(ppo_config, checkpoint["n_stack"], checkpoint.get("stack_stride", 1), full_throttle).to(device)
         policy.load_state_dict(checkpoint["policy"])
         start_update, optimizer_state = checkpoint["update"], checkpoint["optimizer"]
+        recent_rewards = checkpoint.get("recent_rewards", ())
         if not args.reset_best:
             best_reward = checkpoint.get("best_reward", best_reward)
         print(f"Reprise à la mise à jour {start_update} ({args.resume})")
@@ -133,6 +134,7 @@ def main():
           f"{ppo_config.critic_warmup_updates} mises à jour d'échauffement du critique")
     train(env, policy, ppo_config, run_dir=None, best_model_path=args.output, n_updates=args.updates,
           control=control, start_update=start_update, optimizer_state=optimizer_state, best_reward=best_reward,
+          recent_rewards=recent_rewards,
           monitor=monitor)
 
 
