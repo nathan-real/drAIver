@@ -54,7 +54,7 @@ Objectifs par priorité :
 | 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s ; vision et frein du RL corrigés |
 | 17 | 22/12/2026 | Troisième modèle supervisé, avec des clips de forêt | **Meilleur dans le jeu** ; erreur en forêt réduite de 36 % |
 | 18 | 22/12/2026 | Longue session de RL (100 mises à jour) avec le frein « fort ou rien » | **Échec** : l'IA a désappris le frein, sort plus souvent, et la direction s'est un peu abîmée |
-| 19 | 22/12/2026 | Enregistreur de vitesse, pour entraîner un modèle qui l'estime à l'image | **Réussite hors du jeu** : 4 à 7 km/h d'erreur sur des sessions jamais vues |
+| 19 | 22/12/2026 | Vitesse estimée à l'image, et vitesse visée selon le virage | **Aucune sortie en 5,6 min** avec `--target-speed` ; vitesse estimée à 3 km/h près |
 
 ---
 
@@ -763,20 +763,32 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 
 **Corrections :** 80 km/h en ligne droite et 60 en virage serré ; la vitesse visée remonte de 10 km/h par seconde au plus ; une hausse impossible de l'estimation est limitée ; chaque essai est noté image par image dans `journaux/` (gitignoré), et F9 signale une sortie. À essayer dans le jeu ; ensuite, remonter les vitesses par petits pas.
 
+**Second essai dans le jeu (Nathan, 5,6 min, environ 6,5 km) : aucune sortie.** La voiture passe même la descente qui provoquait 3 à 4 sorties dans certains essais. C'est le meilleur résultat du projet.
+
+| Journal de l'essai | |
+|---|---|
+| Vitesse moyenne / maximale (99 % du temps en dessous) | 69 / 81 km/h |
+| Vitesse dans les virages serrés (braquage au-dessus de 0,6) | 65 km/h |
+| Coups de frein | 15 par minute, 8 % du temps |
+| Estimations impossibles | aucune |
+
+- Aucun pic de vitesse impossible cette fois, alors que la voiture n'a pas quitté la route : cela va dans le sens de pics dus à l'herbe, sans le prouver.
+- Un seul essai. Les vitesses en km/h viennent de l'estimation à l'image, pas du compteur.
+- **Suite :** remonter les vitesses visées par petits pas (85 / 65, puis 90 / 70) jusqu'à trouver la limite.
+
 ---
 
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
-- **Ce qui marche :** le modèle supervisé (troisième modèle, `model.pth`, meilleur en forêt) suit la route seul avec un accélérateur fixe.
-- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. La règle de vitesse sans apprentissage (`main.py --speed-rule`) donne le meilleur résultat pour l'instant : 2 sorties en 5 min. Avec `--anticipate`, qui ralentit avant les virages : 2 sorties aussi, mais une descente difficile passée. La relance en montée marche. `main.py --target-speed`, qui vise une vitesse selon le virage (étape 19) : 9 sorties au premier essai, vitesses baissées depuis, à réessayer. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
+- **En cours :** remonter les vitesses visées par petits pas. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
-- **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.
 - **Prochaines étapes :**
-  1. trouver comment ralentir avant les virages (proposition : une règle simple d'abord, comme référence que le RL devra battre), sans laisser le RL abîmer la direction ;
-  2. monter l'accélérateur maximum (0,6 → 0,8 → 1) quand l'IA s'en sort ;
+  1. remonter les vitesses visées par petits pas (`vitesse_visee.py`), et confirmer sur d'autres routes ;
+  2. décider si un RL qui n'apprend que la vitesse visée, direction bloquée, vaut la peine : il devra faire mieux que cette règle ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
