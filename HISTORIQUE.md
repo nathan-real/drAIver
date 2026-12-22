@@ -685,6 +685,20 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - **Vérifié dans nos enregistrements** (636 virages serrés, braquage au-dessus de 0,7) : environ 0,4 s avant ce seuil, nous freinons dans 30 % des cas, contre 14 % deux secondes avant, et l'accélérateur moyen passe de 0,64 à 0,44. Nous ralentissons donc avant le virage, alors que la règle ne freine qu'une fois le seuil atteint.
 - **Limite restante :** la règle ne connaît pas la vitesse, donc elle ne voit pas qu'une descente fait accélérer la voiture.
 
+**Peut-on prédire le virage qui arrive ? (essai hors du jeu, Claude)** Un réseau de la même forme que `model.pth` apprend, à partir d'une image, notre braquage maintenant et 0,3 / 0,5 / 0,8 / 1 s plus tard. Entraîné deux fois, testé chaque fois sur une session jamais vue (173 virages serrés humains en tout, braquage au-dessus de 0,7).
+
+| À environ 10 alertes par minute | Session du 25/10 15:21 | Session du 25/10 16:20 |
+|---|---|---|
+| Virages annoncés au moins 0,3 s avant : braquage de `model.pth` | 15 % | 26 % |
+| Virages annoncés au moins 0,3 s avant : prédiction à +0,5 s | **42 %** | **39 %** |
+| Virages détectés, même tard : `model.pth` / prédiction à +0,5 s | 75 % / 58 % | 75 % / 61 % |
+| Fausses alertes par minute : `model.pth` / prédiction à +0,5 s | 1,3 / 1,8 | 1,2 / 1,8 |
+
+- Corrélation avec notre vrai braquage 0,5 s plus tard : 0,79 et 0,77. Viser plus loin (1 s) n'annonce pas plus de virages.
+- La règle actuelle (seuil 0,7) n'annonce que 1 à 4 % des virages au moins 0,3 s avant : elle freine presque toujours après.
+- La seconde session a servi à entraîner `model.pth`, ce qui l'avantage un peu.
+- **Conclusion :** l'image permet d'anticiper une partie des virages, pas tous. À combiner avec le braquage actuel, pas à la place. Mesuré sur nos images de conduite, pas encore dans le jeu ; les descentes ne sont pas traitées.
+
 ---
 
 ## Où en est le projet
