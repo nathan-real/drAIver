@@ -17,3 +17,6 @@ rl_runs/
 
 # Captures prises avec F8 dans debug_vision.py
 captures_vision/
+
+# Journaux de main.py --target-speed
+journaux/

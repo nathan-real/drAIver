@@ -139,7 +139,7 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 - **Vitesse :** elle se règle avec `THROTTLE`, en haut de `main.py`, réglé à `0.4`. Une vitesse plus basse facilite les virages.
 - **Vitesse variable (à l'essai) :** `uv run python main.py --speed-rule` roule à 0,4 en ligne droite, ralentit quand le modèle braque et donne un coup de frein dans les virages serrés. Réglages dans `regle_vitesse.py`.
 - **Anticiper les virages (à l'essai) :** ajoutez `--anticipate` à `--speed-rule`. Un second modèle, `model_virage.pth`, annonce le braquage dans environ 0,5 s et la voiture ralentit plus tôt. Il ne touche pas à la direction. Pour le réentraîner : `uv run python train_virage.py`.
-- **Viser une vitesse (à l'essai) :** `uv run python main.py --target-speed`. Un troisième modèle, `model_vitesse.pth`, estime la vitesse à l'image. La voiture vise 110 km/h en ligne droite et 85 km/h en virage serré : elle accélère en montée et freine en descente. Réglages dans `vitesse_visee.py`. Ne pas combiner avec `--speed-rule`.
+- **Viser une vitesse (à l'essai) :** `uv run python main.py --target-speed`. Un troisième modèle, `model_vitesse.pth`, estime la vitesse à l'image. La voiture vise 80 km/h en ligne droite et 60 km/h en virage serré (à remonter petit à petit) : elle accélère en montée et freine en descente. Réglages dans `vitesse_visee.py`. Ne pas combiner avec `--speed-rule`. Chaque essai est noté dans `journaux/` ; F9 signale une sortie de route.
 - **`Lag detected` :** si ce message s'affiche souvent, la machine n'arrive pas à tenir les 15 images/s. Fermez les autres applications.
 
 ### Enregistrer de nouvelles données

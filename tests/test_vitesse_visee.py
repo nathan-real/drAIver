@@ -35,12 +35,12 @@ def test_holds_speed_uphill_and_downhill():
 
 def test_starts_from_standstill_even_in_an_uphill_turn():
     speeds, brakes = simulate(-8, 0.9, 20, 0.0)
-    assert speeds[-1] > 60 and brakes.max() == 0
+    assert speeds[-1] > vv.SPEED_TURN - 15 and brakes.max() == 0
 
 
 def test_brakes_only_when_much_too_fast():
-    speeds, brakes = simulate(0, 0.9, 5, 130.0)
-    assert brakes[5] == vv.BRAKE_MAX and speeds[45] < 100 and brakes[-1] == 0
+    speeds, brakes = simulate(0, 0.9, 6, 110.0)
+    assert brakes[5] == vv.BRAKE_MAX and speeds[45] < 80 and brakes[-1] == 0
     assert simulate(0, 0.9, 5, vv.SPEED_TURN + 5)[1].max() == 0
 
 
@@ -50,6 +50,23 @@ def test_announced_turn_lowers_the_target():
     assert rule.target == vv.SPEED_STRAIGHT
     [rule.pedals(0.0, -0.9, 100.0) for _ in range(5)]
     assert rule.target == vv.SPEED_TURN
+
+
+def test_target_rises_slowly_between_two_turns():
+    rule = vv.TargetSpeedRule()
+    [rule.pedals(0.9, 0.9, 65.0) for _ in range(5)]
+    [rule.pedals(0.0, 0.0, 65.0) for _ in range(15)]  # Une seconde de ligne droite
+    assert vv.SPEED_TURN < rule.target < vv.SPEED_TURN + 1.2 * vv.TARGET_RISE
+    [rule.pedals(0.0, 0.0, 65.0) for _ in range(60)]
+    assert rule.target == vv.SPEED_STRAIGHT
+
+
+def test_impossible_speed_does_not_slam_the_brakes():
+    rule = vv.TargetSpeedRule()
+    [rule.pedals(0.0, 0.0, 80.0) for _ in range(20)]
+    assert rule.pedals(0.0, 0.0, 194.0)[1] == 0 and rule.speed < 90
+    rule.pedals(0.0, 0.0, 80.0)
+    assert rule.speed == 80.0
 
 
 def test_unknown_speed_falls_back_to_the_old_rule():

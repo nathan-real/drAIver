@@ -1,6 +1,8 @@
 import argparse
+import csv
 import ctypes
 import cv2
+import os
 import time
 import torch
 import vgamepad as vg
@@ -62,6 +64,7 @@ TARGET_SIZE = (128, 72)
 
 # Codes Windows des touches du clavier
 KEY_ENTER = 0x0D
+KEY_F9 = 0x78  # Avec --target-speed : signaler une sortie de route dans le journal
 KEY_LEFT = 0x25
 KEY_UP = 0x26
 KEY_RIGHT = 0x27
@@ -97,6 +100,16 @@ def manual_commands():
 
 previous_image = None  # Image précédente, pour reconnaître une voiture arrêtée (--speed-rule)
 
+
+# Journal de --target-speed : une ligne par image, pour comprendre les sorties après coup
+log_file = log_writer = None
+exits = 0
+if target_rule:
+    os.makedirs("journaux", exist_ok=True)
+    log_path = os.path.join("journaux", time.strftime("conduite_%Y%m%d_%H%M%S.csv"))
+    log_file = open(log_path, "w", newline="")
+    log_writer = csv.writer(log_file)
+    log_writer.writerow(["t", "steering", "ahead", "kmh", "speed_used", "target", "gas", "brake", "exits"])
 
 last_shown = (0.0, 0)  # Heure et nombre d'images capturées au dernier affichage
 
@@ -138,6 +151,8 @@ def ai_commands():
         kmh = capture.speed()
         throttle, brake = target_rule.pedals(steering, ahead, kmh)
         show_speed(kmh, throttle, brake)
+        values = (steering, ahead, kmh, target_rule.speed, target_rule.target, throttle, brake)
+        log_writer.writerow([f"{time.perf_counter():.3f}", *("" if v is None else f"{v:.3f}" for v in values), exits])
         return steering, throttle, brake
 
     if speed_rule is None:
@@ -158,6 +173,7 @@ def ai_commands():
 
 ai_enabled = False
 enter_was_pressed = False
+f9_was_pressed = False
 
 print(f"Model: {args.model}")
 if target_rule:
@@ -168,6 +184,8 @@ elif speed_rule:
 else:
     print(f"Speed: fixed throttle {THROTTLE}")
 print("Arrows: gas, brake, steering. Enter: AI on/off. Ctrl+C: quit.")
+if target_rule:
+    print(f"F9: note a road exit. Log: {log_path}")
 
 try:
     while True:
@@ -184,6 +202,12 @@ try:
                 previous_image = None
             print("AI on" if ai_enabled else "AI off (arrows)")
         enter_was_pressed = enter_pressed
+
+        f9_pressed = is_pressed(KEY_F9)
+        if target_rule and f9_pressed and not f9_was_pressed:
+            exits += 1
+            print(f"Exit {exits} noted")
+        f9_was_pressed = f9_pressed
 
         commands = ai_commands() if ai_enabled else manual_commands()
         send_commands(*commands)
@@ -203,3 +227,5 @@ except KeyboardInterrupt:
     gamepad.update()
     if target_rule:
         capture.close()
+        log_file.close()
+        print(f"{exits} exits noted. Log: {log_path}")
