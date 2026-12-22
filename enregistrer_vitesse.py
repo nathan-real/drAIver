@@ -38,7 +38,8 @@ FRAME_SIZE = (320, 180)
 BAND = (80, 132)  # Lignes gardées sur 180 : de l'horizon jusqu'au-dessus du compteur (qui commence à 132,5)
 COUNTER_SHAPE = (ZONE[1] - ZONE[0], ZONE[3] - ZONE[2])
 CHECK_PERIOD = 1 / 15  # Lecture du compteur et vérification des fenêtres
-MAX_JUMP = 60.0  # km/h par seconde. Au-delà (et plus de 5 km/h d'écart), la lecture est jugée fausse
+MEDIAN_READINGS = 9  # Lectures (~0,6 s) dont la médiane sert à repérer une erreur
+MAX_GAP = 10.0  # km/h d'écart avec cette médiane : au-delà, la lecture est jugée fausse
 FIELDS = ["t", "counter", "kmh", "steering", "throttle", "brake"]
 
 
@@ -93,6 +94,19 @@ class Session:
             print(f"  Compteur illisible : {np.isnan(speeds).mean():.1%} des lectures")
 
 
+def drop_misreadings(readings):
+    """Retire les lectures fausses du compteur (« 97 » lu « 7 », parfois deux ou trois fois de suite).
+
+    La médiane résiste à ces erreurs, et garde les vrais arrêts brusques (choc contre une barrière)."""
+    readings = np.array(readings, float).reshape(-1, 2)
+    if len(readings) == 0:
+        return readings
+    half = MEDIAN_READINGS // 2
+    padded = np.pad(readings[:, 1], half, mode="edge")
+    median = np.median(np.lib.stride_tricks.sliding_window_view(padded, MEDIAN_READINGS), axis=1)
+    return readings[np.abs(readings[:, 1] - median) <= MAX_GAP]
+
+
 def load_session(run_dir):
     """Relit une session. Retourne (bandes, temps, vitesses, manette), une ligne par image.
 
@@ -103,16 +117,10 @@ def load_session(run_dir):
     t = np.array([float(r["t"]) for r in rows])
     pads = np.array([[float(r[k]) for k in ("steering", "throttle", "brake")] for r in rows], np.float32)
 
-    read = [(float(r["t"]), float(r["kmh"])) for r in rows if r["kmh"]]
-    # Une lecture qui saute par rapport à ses DEUX voisines est une erreur de lecture, pas un vrai changement
-    def jumps(a, b):
-        return abs(a[1] - b[1]) > max(5.0, MAX_JUMP * abs(a[0] - b[0]))
-
-    kept = [r for i, r in enumerate(read)
-            if not (0 < i < len(read) - 1 and jumps(r, read[i - 1]) and jumps(r, read[i + 1]))]
+    read = drop_misreadings([(float(r["t"]), float(r["kmh"])) for r in rows if r["kmh"]])
     speeds = np.full(len(t), np.nan)
-    if kept:
-        rt, rv = np.array(kept).T
+    if len(read):
+        rt, rv = read.T
         speeds = np.interp(t, rt, rv, left=np.nan, right=np.nan)
         after = np.clip(np.searchsorted(rt, t), 1, max(len(rt) - 1, 1)) if len(rt) > 1 else None
         if after is not None:

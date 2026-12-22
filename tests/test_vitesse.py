@@ -59,17 +59,22 @@ def test_session_round_trip():
         del bands  # Libère le fichier, sinon Windows refuse d'effacer le dossier
 
 
-def test_isolated_misreading_is_dropped():
+def test_misreadings_are_dropped():
     with tempfile.TemporaryDirectory() as folder:
         with open(os.path.join(folder, "mesures.csv"), "w") as file:
             file.write(",".join(ev.FIELDS) + "\n")
             for i in range(40):
-                kmh = 188 if i == 20 else 100 + i / 10  # Une seule lecture fausse
+                kmh = 8 if i in (20, 21) else 100 + i / 10  # Deux lectures fausses de suite
                 file.write(f"{i / 15},{i},{kmh},0,0,0\n")
         np.zeros((40, ev.BAND[1] - ev.BAND[0], ev.FRAME_SIZE[0]), np.uint8).tofile(os.path.join(folder, "route.bin"))
         bands, _, speeds, _ = ev.load_session(folder)
-        assert abs(speeds[20] - 102) < 0.2 and np.nanmax(speeds) < 105
+        assert abs(speeds[20] - 102) < 0.2 and np.nanmin(speeds) >= 100
         del bands
+
+
+def test_real_sudden_stop_is_kept():
+    readings = [(i / 15, 90.0 if i < 20 else 0.0) for i in range(40)]
+    assert len(ev.drop_misreadings(readings)) == 40
 
 
 if __name__ == "__main__":

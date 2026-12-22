@@ -54,7 +54,7 @@ Objectifs par priorité :
 | 16 | 22/12/2026 | Bilan du premier RL, décision de repartir de zéro après corrections | Supervisé validé à 0,4 dans la fenêtre fixe ; délai avant respawn porté à ~4 s ; vision et frein du RL corrigés |
 | 17 | 22/12/2026 | Troisième modèle supervisé, avec des clips de forêt | **Meilleur dans le jeu** ; erreur en forêt réduite de 36 % |
 | 18 | 22/12/2026 | Longue session de RL (100 mises à jour) avec le frein « fort ou rien » | **Échec** : l'IA a désappris le frein, sort plus souvent, et la direction s'est un peu abîmée |
-| 19 | 22/12/2026 | Enregistreur de vitesse, pour entraîner un modèle qui l'estime à l'image | Lecteur du compteur et enregistreur prêts ; enregistrements à faire |
+| 19 | 22/12/2026 | Enregistreur de vitesse, pour entraîner un modèle qui l'estime à l'image | **Réussite hors du jeu** : 4 à 7 km/h d'erreur sur des sessions jamais vues |
 
 ---
 
@@ -733,6 +733,24 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 **Repère à battre :** sur la carte à virages, répondre toujours la moyenne donnait 14 km/h d'erreur, et la meilleure mesure par défilement 18 km/h (étape 14).
 
 **Suite :** Nathan enregistre 15 à 20 min, puis entraînement et test sur des sessions jamais vues.
+
+**Enregistrements (Nathan) :** 6 sessions, 26 min, 0 à 173 km/h, 79 images/s. Le lecteur se trompe parfois (« 97 » lu « 7 »), jusqu'à deux ou trois fois de suite : les lectures à plus de 10 km/h de la médiane voisine sont maintenant retirées (`drop_misreadings`). 6 tests.
+
+**Premier entraînement (essai hors du jeu) :** chaque ligne est entraînée sur 5 sessions et testée sur la sixième, jamais vue. Erreur moyenne en km/h, après lissage (médiane de 8 estimations, ~0,5 s) :
+
+| Entrée du modèle | Session de test 22:22 | Session de test 22:27 |
+|---|---|---|
+| Répondre toujours la moyenne | 34,2 | 23,4 |
+| 1 seule image | 32,3 | 24,6 |
+| 4 images sur 0,04 s | **6,7** | **4,4** |
+| 5 images sur 0,1 s | 6,7 | 4,6 |
+
+- **Réussite :** corrélation de 0,98 avec le compteur. 9 fois sur 10, l'erreur lissée est sous 14 et 10 km/h.
+- Une seule image ne donne presque rien : le modèle lit bien le mouvement, il ne devine pas la vitesse d'après le décor.
+- Au-dessus de 120 km/h, il sous-estime de 3 à 9 km/h ; près de l'arrêt, il surestime de 4 à 9 km/h.
+- Les sessions de test viennent du même soir et du même type de carte. Pas encore essayé en direct dans le jeu.
+
+**Suite :** ajouter ce modèle à la conduite, avec une vitesse visée selon le virage.
 
 ---
 
