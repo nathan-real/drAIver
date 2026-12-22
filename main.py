@@ -9,6 +9,8 @@ from fenetre_jeu import CaptureJeu
 from model import SteeringNet
 from processing import process_frame
 from regle_vitesse import SpeedRule, image_change
+from vitesse_image import LiveSpeed
+from vitesse_visee import TargetSpeedRule
 
 MODEL_PATH = "model.pth"
 AHEAD_MODEL_PATH = "model_virage.pth"  # Annonce les virages (train_virage.py)
@@ -23,12 +25,17 @@ parser.add_argument("--no-brake", action="store_true",
                     help="Avec --speed-rule : même accélérateur, mais sans les coups de frein (pour comparer)")
 parser.add_argument("--anticipate", action="store_true",
                     help="Avec --speed-rule : ralentit aussi pour les virages annoncés ~0,5 s à l'avance")
+parser.add_argument("--target-speed", action="store_true",
+                    help="Vise une vitesse selon le virage, avec la vitesse estimée à l'image (vitesse_visee.py)")
 args = parser.parse_args()
+if args.target_speed and args.speed_rule:
+    parser.error("--target-speed et --speed-rule ne s'utilisent pas ensemble")
 if args.anticipate and not args.speed_rule:
     parser.error("--anticipate s'utilise avec --speed-rule")
 if args.no_brake and not args.speed_rule:
     parser.error("--no-brake s'utilise avec --speed-rule")
 speed_rule = SpeedRule(use_brake=not args.no_brake) if args.speed_rule else None
+target_rule = TargetSpeedRule() if args.target_speed else None
 
 # Chargement du modèle entraîné
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -38,7 +45,7 @@ model.eval()
 
 # Second modèle : le braquage dans ~0,5 s. Il ne sert qu'aux pédales, jamais à la direction
 ahead_model = None
-if args.anticipate:
+if args.anticipate or args.target_speed:
     ahead_model = SteeringNet().to(device)
     ahead_model.load_state_dict(torch.load(AHEAD_MODEL_PATH, map_location=device))
     ahead_model.eval()
@@ -46,7 +53,8 @@ if args.anticipate:
 gamepad = vg.VX360Gamepad()
 
 # Même capture que recorder.py : la fenêtre du jeu en 1280 × 720 (lancer d'abord lancer_jeu.py)
-capture = CaptureJeu()
+# Avec --target-speed, la capture tourne en continu (~80 images/s) pour pouvoir estimer la vitesse
+capture = LiveSpeed(device) if args.target_speed else CaptureJeu()
 
 TARGET_FPS = 15
 FRAME_TIME = 1.0 / TARGET_FPS
@@ -90,6 +98,21 @@ def manual_commands():
 previous_image = None  # Image précédente, pour reconnaître une voiture arrêtée (--speed-rule)
 
 
+last_shown = (0.0, 0)  # Heure et nombre d'images capturées au dernier affichage
+
+
+def show_speed(kmh, throttle, brake):
+    # Une ligne par seconde, pour suivre ce que fait --target-speed
+    global last_shown
+    now = time.perf_counter()
+    if now - last_shown[0] < 1.0:
+        return
+    rate = (capture.count - last_shown[1]) / (now - last_shown[0])
+    last_shown = (now, capture.count)
+    speed = "unknown" if kmh is None else f"{kmh:3.0f} km/h"
+    print(f"speed {speed} | target {target_rule.target:3.0f} | gas {throttle:.2f} | brake {brake:.2f} | {rate:.0f} img/s")
+
+
 def ai_commands():
     global previous_image
 
@@ -111,6 +134,12 @@ def ai_commands():
         steering = model(image_tensor).item()
         ahead = ahead_model(image_tensor).item() if ahead_model else 0.0
 
+    if target_rule is not None:
+        kmh = capture.speed()
+        throttle, brake = target_rule.pedals(steering, ahead, kmh)
+        show_speed(kmh, throttle, brake)
+        return steering, throttle, brake
+
     if speed_rule is None:
         return steering, THROTTLE, 0.0
     change = image_change(previous_image, img_processed) if previous_image is not None else None
@@ -131,7 +160,9 @@ ai_enabled = False
 enter_was_pressed = False
 
 print(f"Model: {args.model}")
-if speed_rule:
+if target_rule:
+    print("Speed: target (vitesse_visee.py)")
+elif speed_rule:
     print(f"Speed: rule (regle_vitesse.py), brake {'on' if speed_rule.use_brake else 'off'}, "
           f"anticipation {'on' if ahead_model else 'off'}")
 else:
@@ -146,6 +177,8 @@ try:
         enter_pressed = is_pressed(KEY_ENTER)
         if enter_pressed and not enter_was_pressed:
             ai_enabled = not ai_enabled
+            if target_rule:
+                target_rule.reset()
             if speed_rule:
                 speed_rule.reset()
                 previous_image = None
@@ -168,3 +201,5 @@ except KeyboardInterrupt:
     print("\nStopping simulation. Releasing virtual gamepad.")
     gamepad.reset()
     gamepad.update()
+    if target_rule:
+        capture.close()

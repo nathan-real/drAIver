@@ -139,6 +139,7 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 - **Vitesse :** elle se règle avec `THROTTLE`, en haut de `main.py`, réglé à `0.4`. Une vitesse plus basse facilite les virages.
 - **Vitesse variable (à l'essai) :** `uv run python main.py --speed-rule` roule à 0,4 en ligne droite, ralentit quand le modèle braque et donne un coup de frein dans les virages serrés. Réglages dans `regle_vitesse.py`.
 - **Anticiper les virages (à l'essai) :** ajoutez `--anticipate` à `--speed-rule`. Un second modèle, `model_virage.pth`, annonce le braquage dans environ 0,5 s et la voiture ralentit plus tôt. Il ne touche pas à la direction. Pour le réentraîner : `uv run python train_virage.py`.
+- **Viser une vitesse (à l'essai) :** `uv run python main.py --target-speed`. Un troisième modèle, `model_vitesse.pth`, estime la vitesse à l'image. La voiture vise 110 km/h en ligne droite et 85 km/h en virage serré : elle accélère en montée et freine en descente. Réglages dans `vitesse_visee.py`. Ne pas combiner avec `--speed-rule`.
 - **`Lag detected` :** si ce message s'affiche souvent, la machine n'arrive pas à tenir les 15 images/s. Fermez les autres applications.
 
 ### Enregistrer de nouvelles données
@@ -445,6 +446,9 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `train_virage.py` | Entraîne `model_virage.pth`, qui annonce les virages pour `main.py --speed-rule --anticipate` |
 | `enregistrer_vitesse.py` | Enregistre la route (~80 images/s, en gris) et la vitesse du compteur du jeu dans `dataset/vitesse/`, pour entraîner plus tard un modèle qui estime la vitesse à l'image |
 | `compteur_jeu.py` | Lit le compteur du jeu (touche U). Seulement pour l'enregistrement, jamais pendant la conduite |
+| `train_vitesse.py` | Entraîne `model_vitesse.pth` avec les sessions de `dataset/vitesse/` |
+| `vitesse_image.py` | Le modèle de vitesse, et la capture en continu qui l'alimente pendant la conduite |
+| `vitesse_visee.py` | Règle de `main.py --target-speed` : vitesse à viser selon le virage, et pédales pour la tenir |
 | `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
 | `train.py` | **Entraînement** du modèle |
 | `model.py` | **Architecture** du réseau de neurones |

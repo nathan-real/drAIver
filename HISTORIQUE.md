@@ -750,7 +750,11 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 - Au-dessus de 120 km/h, il sous-estime de 3 à 9 km/h ; près de l'arrêt, il surestime de 4 à 9 km/h.
 - Les sessions de test viennent du même soir et du même type de carte. Pas encore essayé en direct dans le jeu.
 
-**Suite :** ajouter ce modèle à la conduite, avec une vitesse visée selon le virage.
+**Modèle final et option `--target-speed` :**
+- `train_vitesse.py` entraîne `model_vitesse.pth` (5 sessions, test sur celle de 22:27) : **3,0 km/h d'erreur moyenne**, 9 fois sur 10 sous 6 km/h, avec le lissage utilisé en conduite. Le réseau prédit un défilement, divisé par la durée réelle entre les images : avec une image sur deux, l'erreur reste à 3,8 km/h.
+- `vitesse_visee.py` : 110 km/h en ligne droite, 85 en virage serré (actuel ou annoncé par `model_virage.pth`). Plus lent que la cible, la voiture accélère ; plus rapide, elle lève le pied, puis freine au-delà de 8 km/h d'excès. Si la vitesse est inconnue, l'ancienne règle prend le relais.
+- Valeurs de départ tirées des enregistrements : en virage serré, Nathan roule surtout entre 85 et 115 km/h ; 0,45 d'accélérateur tient ~100 km/h ; lever le pied fait perdre ~7 km/h par seconde, freiner à 0,9 environ 30.
+- 6 tests, dont une voiture simplifiée en montée et en descente, et le modèle en direct sur un enregistrement rejoué. `main.py` a tourné en entier avec un jeu simulé. **Pas encore essayé dans le vrai jeu.** Référence à battre : 2 sorties en 5 min.
 
 ---
 
@@ -759,7 +763,7 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** le modèle supervisé (troisième modèle, `model.pth`, meilleur en forêt) suit la route seul avec un accélérateur fixe.
-- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. La règle de vitesse sans apprentissage (`main.py --speed-rule`) donne le meilleur résultat pour l'instant : 2 sorties en 5 min. Avec `--anticipate`, qui ralentit avant les virages : 2 sorties aussi, mais une descente difficile passée. À vérifier : la relance quand la voiture s'arrête en montée. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. La règle de vitesse sans apprentissage (`main.py --speed-rule`) donne le meilleur résultat pour l'instant : 2 sorties en 5 min. Avec `--anticipate`, qui ralentit avant les virages : 2 sorties aussi, mais une descente difficile passée. La relance en montée marche. À essayer : `main.py --target-speed`, qui estime la vitesse à l'image et vise une vitesse selon le virage (étape 19). Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.

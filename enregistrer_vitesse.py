@@ -25,30 +25,20 @@ import time
 import winsound
 from datetime import datetime
 
-import cv2
 import numpy as np
 import pygame
 
 from compteur_jeu import ZONE, counter_crop, read_speed
 from fenetre_jeu import CaptureJeu, fenetre_par_dessus
 from recorder import SQUARE_BUTTON, beep_covered, beep_start, beep_stop, read_pads
+from vitesse_image import BAND, FRAME_SIZE, road_band
 
 OUTPUT_DIR = os.path.join("dataset", "vitesse")
-FRAME_SIZE = (320, 180)
-BAND = (80, 132)  # Lignes gardées sur 180 : de l'horizon jusqu'au-dessus du compteur (qui commence à 132,5)
 COUNTER_SHAPE = (ZONE[1] - ZONE[0], ZONE[3] - ZONE[2])
 CHECK_PERIOD = 1 / 15  # Lecture du compteur et vérification des fenêtres
 MEDIAN_READINGS = 9  # Lectures (~0,6 s) dont la médiane sert à repérer une erreur
 MAX_GAP = 10.0  # km/h d'écart avec cette médiane : au-delà, la lecture est jugée fausse
 FIELDS = ["t", "counter", "kmh", "steering", "throttle", "brake"]
-
-
-def road_band(frame):
-    """Bande de route en gris, à partir d'une image du jeu de 1280 × 720."""
-    code = cv2.COLOR_BGRA2GRAY if frame.shape[2] == 4 else cv2.COLOR_BGR2GRAY
-    top, bottom = BAND[0] * 4, BAND[1] * 4  # 720 = 4 × 180 : on découpe avant de réduire, c'est plus rapide
-    gray = cv2.cvtColor(frame[top:bottom], code)
-    return cv2.resize(gray, (FRAME_SIZE[0], BAND[1] - BAND[0]), interpolation=cv2.INTER_AREA)
 
 
 class Session:
