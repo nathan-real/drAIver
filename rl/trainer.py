@@ -189,7 +189,7 @@ def unblock(env, monitor, log, why):
         log(f"\n{why}")
         return False
     seconds = getattr(env.config, "unstick_seconds", 0)
-    log(f"\n{why} Déblocage : tout droit à fond pendant {seconds:.0f} s, IA coupée.")
+    log(f"\n{why} Déblocage : R, puis tout droit à fond pendant {seconds:.0f} s, IA coupée.")
     if monitor is not None and getattr(monitor, "last_image", None) is not None:
         monitor.update(0.0, getattr(env.config, "unstick_throttle", 1.0), 0.0, 0.0, None, None, None, False,
                        None, f"Déblocage : tout droit {seconds:.0f} s (IA coupée)")

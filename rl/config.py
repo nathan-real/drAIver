@@ -161,10 +161,13 @@ class EnvConfig:
     respawn_min_road: float = 0.8  # Part de route exigée dans les zones de passage pour valider le respawn
     # Anti-boucle : la voiture est coincée (respawn toujours au même mauvais endroit, par exemple sur un pont
     # où le modèle n'avance pas) si `loop_episodes` épisodes de suite durent moins de `loop_short_steps`
-    # images (~3 s), ou finissent tous « voiture arrêtée », ou si le respawn échoue.
+    # images (~8 s), ou finissent tous « voiture arrêtée », ou si le respawn échoue.
     # Déblocage (idée de Nathan) : on coupe l'IA et la voiture roule tout droit à fond pendant
-    # `unstick_seconds`, puis respawn normal. Si elle finit dans l'herbe, R la remet sur la route.
-    loop_short_steps: int = 45
+    # `unstick_seconds`, puis respawn normal. On appuie d'abord sur R : contre une barrière, rouler tout droit ne
+    # ferait que pousser dedans. Le respawn pose la voiture à gauche ; dans un virage à gauche, le cas signalé par
+    # Nathan (22/12/2026), aller tout droit l'éloigne de la barrière de gauche. Si elle finit dans l'herbe, R la remet sur la route.
+    # Doit rester plus long que offroad_max_frames (60) : sinon une sortie juste après le respawn ne compte pas
+    loop_short_steps: int = 120
     loop_episodes: int = 3
     unstick_seconds: float = 15.0
     unstick_throttle: float = 1.0

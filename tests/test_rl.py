@@ -610,6 +610,30 @@ def test_collect_unsticks_the_car_when_respawn_loops():
     assert env.unsticks == 6 // EnvConfig().loop_episodes and control.waits == 0
 
 
+def test_loop_guard_sees_the_shortest_real_off_road_episode():
+    # Voiture hors route dès le respawn : l'épisode finit au plus tôt après offroad_max_frames images
+    tracker, frames = RewardTracker(), 0
+    off = fake_vision(off_road=True, road_left=0.0, road_right=0.0, road_score=0.0, road_factor=0.0)
+    while not tracker.step(off).terminated:
+        frames += 1
+    assert frames + 1 < EnvConfig().loop_short_steps
+    env, control, _ = run_looping_collect(can_unstick=True, episode_steps=frames + 1)
+    assert env.unsticks == 6 // EnvConfig().loop_episodes and control.waits == 0
+
+
+def test_unstick_respawns_before_driving_straight():
+    game, env = make_env(seed=1)
+    events, respawn, send = [], game.respawn, game.send
+    game.respawn = lambda: (events.append("R"), respawn())
+    game.send = lambda *controls: (events.append(controls), send(*controls))
+    start = game.clock()
+    env.unstick()
+    drive = [event for event in events[events.index("R") + 1 :] if event != (0.0, 0.0, 0.0)]
+    assert all(event in ("R", (0.0, 0.0, 0.0)) for event in events[: events.index("R") + 1])  # Rien avant R
+    assert drive and set(drive) == {(0.0, EnvConfig().unstick_throttle, 0.0)}
+    assert game.clock() - start >= EnvConfig().unstick_seconds
+
+
 def test_collect_unsticks_the_car_after_repeated_stuck_endings():
     # Épisodes longs (pas de boucle courte) qui finissent tous « voiture arrêtée » : ex. bloquée sur un pont
     env, control, monitor = run_looping_collect(reason="stuck", can_unstick=True,

@@ -628,6 +628,8 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 - 3 sorties en 5 mises à jour, contre 2 à 3 *par* mise à jour avant. Cela vient des nouvelles règles et du nouveau modèle supervisé, pas du RL, qui n'a encore rien appris.
 - **Note corrigée :** à la limite de durée, les points futurs estimés par le critique étaient ajoutés à la note du journal, donc aussi au choix du meilleur modèle. L'apprentissage lui-même n'était pas touché. Nouvelle colonne `off_road_share` (part du temps hors route). 40/40 tests.
+- **Boucle de respawn observée par Nathan** (voiture arrêtée à la mise à jour 4) : le respawn pose toujours la voiture à gauche. Dans un virage à gauche où une barrière commence à gauche, elle braque aussitôt et se bloque contre le début de la barrière, et tout recommence.
+- **Protection anti-boucle corrigée :** un épisode compte comme « court » sous 8 s au lieu de 3 (depuis le délai de 4 s hors route, une sortie juste après le respawn n'était plus comptée), et le déblocage appuie d'abord sur R avant de rouler tout droit (sinon la voiture poussait dans la barrière). Les points et l'apprentissage ne changent pas. 42/42 tests, pas encore vu dans le jeu.
 
 ---
 

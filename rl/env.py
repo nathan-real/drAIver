@@ -172,10 +172,13 @@ class DrivingEnv:
         return self.stack.get()
 
     def unstick(self):
-        """Déblocage : sans IA, la voiture roule tout droit à fond pendant unstick_seconds (idée de Nathan).
+        """Déblocage : R, puis, sans IA, tout droit à fond pendant unstick_seconds (idée de Nathan).
 
         Utilisé quand la voiture reste coincée au même endroit. Appeler reset() ensuite."""
         cfg = self.config
+        self.pad.neutral()
+        self.pad.respawn()  # Dégage d'abord la voiture de l'obstacle
+        self.sleep(cfg.respawn_settle_s)
         end = self.clock() + cfg.unstick_seconds
         while self.clock() < end:
             self.pad.send(0.0, cfg.unstick_throttle, 0.0)
