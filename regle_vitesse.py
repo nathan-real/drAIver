@@ -6,8 +6,11 @@ Le modèle supervisé ne donne que la direction. Cette règle en déduit les pé
   - virage serré : un seul coup de frein, puis plus rien jusqu'à la sortie du virage. Sans cette limite,
     la voiture s'arrêterait dans les longs virages.
 
-Limite connue : elle réagit au braquage, elle n'anticipe pas. Après une longue ligne droite, elle peut freiner
-trop tard. Elle sert aussi de référence : un modèle RL n'a d'intérêt que s'il fait mieux.
+Avec --anticipate, un second modèle (model_virage.pth, voir train_virage.py) annonce le braquage qui arrive dans
+~0,5 s. L'accélérateur suit alors le plus fort des deux braquages, actuel ou annoncé, et le coup de frein peut partir
+avant le virage. Sans lui, la règle réagit au virage et freine souvent trop tard.
+
+Limite connue : elle ne connaît pas la vitesse, donc ne voit pas qu'une descente accélère la voiture. Elle sert aussi de référence : un modèle RL n'a d'intérêt que s'il fait mieux.
 
 Seuils choisis sur la session de test, avec la direction prédite par model.pth (22/12/2026) : elle vaut 0,28 en
 médiane (sans le signe) et dépasse 0,7 environ 4 fois par minute, 2,6 % du temps. À ajuster après essai dans le jeu.
@@ -19,6 +22,7 @@ STEER_STRAIGHT = 0.15  # Jusqu'à ce braquage, on est « en ligne droite »
 STEER_TURN = 0.5  # À partir de ce braquage, l'accélérateur est au plus bas
 
 STEER_BRAKE = 0.7  # Braquage qui déclenche le coup de frein
+STEER_BRAKE_AHEAD = 0.55  # Pareil pour le braquage annoncé : plus bas, car le modèle annonce des valeurs plus prudentes
 STEER_REARM = (
     0.4  # Il faut repasser sous ce braquage pour avoir droit à un nouveau coup de frein
 )
@@ -39,28 +43,39 @@ class SpeedRule:
     def reset(self):
         """À appeler quand l'IA reprend la main."""
         self.recent = []
+        self.recent_ahead = []
         self.brake_left = 0
-        self.armed = True
+        # Droit au coup de frein, séparé par côté : dans un enchaînement gauche-droite, chaque virage a le sien
+        self.armed = {-1: True, 1: True}
+        self.event = ""  # Coup de frein déclenché à cette image : "turn" (braquage actuel), "ahead" (annoncé) ou ""
 
-    def pedals(self, steering):
-        """Retourne (accélérateur, frein) pour la direction prédite, entre -1 et 1. À appeler à chaque image."""
-        self.recent = (self.recent + [abs(steering)])[-SMOOTHING_FRAMES:]
-        turn = (
-            sum(self.recent) / SMOOTHING_FRAMES
-        )  # Au démarrage, les images manquantes comptent pour 0
+    @staticmethod
+    def _smooth(recent, value):
+        recent.append(value)
+        del recent[:-SMOOTHING_FRAMES]
+        return sum(recent) / SMOOTHING_FRAMES  # Au démarrage, les images manquantes comptent pour 0
 
-        if turn < STEER_REARM:
-            self.armed = True
-        elif turn > STEER_BRAKE and self.armed:
-            self.armed = False
-            self.brake_left = BRAKE_FRAMES if self.use_brake else 0
+    def pedals(self, steering, ahead=0.0):
+        """Retourne (accélérateur, frein). À appeler à chaque image.
+
+        steering : direction prédite, entre -1 et 1. ahead : direction annoncée dans ~0,5 s (0 sans --anticipate)."""
+        now = self._smooth(self.recent, steering)
+        ahead = self._smooth(self.recent_ahead, ahead)
+
+        self.event = ""
+        for side in (-1, 1):
+            if max(now * side, ahead * side) < STEER_REARM:
+                self.armed[side] = True
+            elif self.armed[side] and (now * side > STEER_BRAKE or ahead * side > STEER_BRAKE_AHEAD):
+                self.armed[side] = False
+                self.event = "turn" if now * side > STEER_BRAKE else "ahead"
+                self.brake_left = BRAKE_FRAMES if self.use_brake else 0
 
         if self.brake_left > 0:
             self.brake_left -= 1
             return 0.0, BRAKE_FORCE
 
         # 0 en ligne droite, 1 en virage serré
-        amount = min(
-            max((turn - STEER_STRAIGHT) / (STEER_TURN - STEER_STRAIGHT), 0.0), 1.0
-        )
+        turn = max(abs(now), abs(ahead))
+        amount = min(max((turn - STEER_STRAIGHT) / (STEER_TURN - STEER_STRAIGHT), 0.0), 1.0)
         return THROTTLE_STRAIGHT + amount * (THROTTLE_TURN - THROTTLE_STRAIGHT), 0.0

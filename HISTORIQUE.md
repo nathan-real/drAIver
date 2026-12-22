@@ -699,6 +699,18 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 - La seconde session a servi à entraîner `model.pth`, ce qui l'avantage un peu.
 - **Conclusion :** l'image permet d'anticiper une partie des virages, pas tous. À combiner avec le braquage actuel, pas à la place. Mesuré sur nos images de conduite, pas encore dans le jeu ; les descentes ne sont pas traitées.
 
+**Option `--anticipate` :** `train_virage.py` entraîne `model_virage.pth` (même réseau que `model.pth`, réponse : notre braquage 8 images plus tard, corrélation 0,78 sur la session de test). `model.pth` garde la direction. La règle suit le plus fort des deux braquages, actuel ou annoncé, et freine une fois par virage et par côté (seuil annoncé : 0,55).
+
+| Rejoué sur la session de test (67 virages serrés) | Règle actuelle | Avec anticipation |
+|---|---|---|
+| Coups de frein par minute | 3,5 | 8,5 |
+| Virages serrés freinés au moins 0,3 s avant | 1 % | 31 % |
+| Virages serrés freinés, en tout | 22 % | 63 % |
+| Coups de frein inutiles par minute | 0,2 | 0,8 |
+| Accélérateur moyen | 0,35 | 0,33 |
+
+Sans l'option, les coups de frein sont identiques à avant. Le seuil a été choisi sur cette même session : chiffres un peu optimistes. Pas encore essayé dans le jeu. Référence à battre : 2 sorties en 5 min. Nathan a vu lui-même, avec le frein, la voiture passer des endroits où elle sortait sans : l'effet du frein est considéré comme acquis.
+
 ---
 
 ## Où en est le projet
@@ -706,7 +718,7 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** le modèle supervisé (troisième modèle, `model.pth`, meilleur en forêt) suit la route seul avec un accélérateur fixe.
-- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. La règle de vitesse sans apprentissage (`main.py --speed-rule`) donne le meilleur résultat pour l'instant : 2 sorties en 5 min. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** la longue session de RL a échoué (étape 18) : l'IA a désappris le frein. La règle de vitesse sans apprentissage (`main.py --speed-rule`) donne le meilleur résultat pour l'instant : 2 sorties en 5 min. À essayer : la même règle avec `--anticipate`, qui ralentit avant les virages. Toutes les captures se font maintenant dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Plus tard, si on veut une vraie mesure de vitesse :** apprendre la vitesse à un petit réseau, avec le compteur du jeu comme réponse attendue pendant l'enregistrement seulement.

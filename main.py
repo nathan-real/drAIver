@@ -11,6 +11,7 @@ from processing import process_frame
 from regle_vitesse import SpeedRule
 
 MODEL_PATH = "model.pth"
+AHEAD_MODEL_PATH = "model_virage.pth"  # Annonce les virages (train_virage.py)
 THROTTLE = 0.4  # Accélérateur fixe : à baisser si la voiture rate les virages
 
 # Autre modèle à essayer : uv run python main.py --model model_foret.pth
@@ -20,7 +21,11 @@ parser.add_argument("--speed-rule", action="store_true",
                     help="Vitesse variable : ralentit et freine en virage (regle_vitesse.py)")
 parser.add_argument("--no-brake", action="store_true",
                     help="Avec --speed-rule : même accélérateur, mais sans les coups de frein (pour comparer)")
+parser.add_argument("--anticipate", action="store_true",
+                    help="Avec --speed-rule : ralentit aussi pour les virages annoncés ~0,5 s à l'avance")
 args = parser.parse_args()
+if args.anticipate and not args.speed_rule:
+    parser.error("--anticipate s'utilise avec --speed-rule")
 if args.no_brake and not args.speed_rule:
     parser.error("--no-brake s'utilise avec --speed-rule")
 speed_rule = SpeedRule(use_brake=not args.no_brake) if args.speed_rule else None
@@ -30,6 +35,13 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 model = SteeringNet().to(device)
 model.load_state_dict(torch.load(args.model, map_location=device))
 model.eval()
+
+# Second modèle : le braquage dans ~0,5 s. Il ne sert qu'aux pédales, jamais à la direction
+ahead_model = None
+if args.anticipate:
+    ahead_model = SteeringNet().to(device)
+    ahead_model.load_state_dict(torch.load(AHEAD_MODEL_PATH, map_location=device))
+    ahead_model.eval()
 
 gamepad = vg.VX360Gamepad()
 
@@ -90,14 +102,19 @@ def ai_commands():
 
     # Le modèle prédit la direction ; l'accélérateur reste fixe, sauf avec --speed-rule
     with torch.no_grad():
-        steering = model(image_tensor.to(device)).item()
+        image_tensor = image_tensor.to(device)
+        steering = model(image_tensor).item()
+        ahead = ahead_model(image_tensor).item() if ahead_model else 0.0
 
     if speed_rule is None:
         return steering, THROTTLE, 0.0
-    was_armed = speed_rule.armed
-    throttle, brake = speed_rule.pedals(steering)
-    if was_armed and not speed_rule.armed:
-        print(f"{'Brake' if speed_rule.use_brake else 'Sharp turn, no brake'} (steering {steering:+.2f})")
+    throttle, brake = speed_rule.pedals(steering, ahead)
+    if speed_rule.event:
+        label = "Brake" if speed_rule.use_brake else "Sharp turn, no brake"
+        if speed_rule.event == "ahead":
+            print(f"{label} AHEAD (steering {steering:+.2f}, coming {ahead:+.2f})")
+        else:
+            print(f"{label} (steering {steering:+.2f})")
     return steering, throttle, brake
 
 
@@ -105,7 +122,11 @@ ai_enabled = False
 enter_was_pressed = False
 
 print(f"Model: {args.model}")
-print(f"Speed: rule (regle_vitesse.py), brake {'on' if speed_rule.use_brake else 'off'}" if speed_rule else f"Speed: fixed throttle {THROTTLE}")
+if speed_rule:
+    print(f"Speed: rule (regle_vitesse.py), brake {'on' if speed_rule.use_brake else 'off'}, "
+          f"anticipation {'on' if ahead_model else 'off'}")
+else:
+    print(f"Speed: fixed throttle {THROTTLE}")
 print("Arrows: gas, brake, steering. Enter: AI on/off. Ctrl+C: quit.")
 
 try:

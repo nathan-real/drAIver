@@ -43,10 +43,27 @@ def test_no_brake_option_keeps_the_same_throttle():
         assert a == b or a[1] > 0  # Seule différence : pendant le coup de frein
 
 
+def test_announced_turn_slows_down_and_brakes_early():
+    rule = r.SpeedRule()
+    drive(rule, 0.0, 10)
+    medium = [rule.pedals(0.0, 0.4) for _ in range(5)][-1]  # Virage moyen annoncé : on lève le pied, sans freiner
+    assert medium[0] < r.THROTTLE_STRAIGHT and medium[1] == 0.0
+    early = [rule.pedals(0.0, 0.9) for _ in range(10)]  # Virage serré annoncé, roues encore droites
+    assert sum(b > 0 for _, b in early) == r.BRAKE_FRAMES
+    assert all(b == 0 for _, b in drive(rule, 0.9, 20))  # Puis le même virage arrive : pas de second coup de frein
+
+
+def test_each_turn_of_an_s_bend_gets_its_brake():
+    rule = r.SpeedRule()
+    first = [rule.pedals(-0.9, -0.9) for _ in range(10)]
+    second = [rule.pedals(-0.8, 0.9) for _ in range(10)]  # Encore à gauche, virage à droite annoncé
+    assert sum(b > 0 for _, b in first) == sum(b > 0 for _, b in second) == r.BRAKE_FRAMES
+
+
 def test_never_gas_and_brake_together():
     rule = r.SpeedRule()
     for i in range(300):
-        gas, brake = rule.pedals(((i * 37) % 200 - 100) / 100 if i % 60 < 30 else 0.9)
+        gas, brake = rule.pedals(((i * 37) % 200 - 100) / 100 if i % 60 < 30 else 0.9, ((i * 53) % 200 - 100) / 100)
         assert 0 <= gas <= 1 and 0 <= brake <= 1 and not (gas > 0 and brake > 0)
 
 

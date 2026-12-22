@@ -138,6 +138,7 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 - **Pendant la conduite :** gardez une main sur Entrée. Si la voiture part dans l'herbe, un appui vous rend immédiatement le contrôle.
 - **Vitesse :** elle se règle avec `THROTTLE`, en haut de `main.py`, réglé à `0.4`. Une vitesse plus basse facilite les virages.
 - **Vitesse variable (à l'essai) :** `uv run python main.py --speed-rule` roule à 0,4 en ligne droite, ralentit quand le modèle braque et donne un coup de frein dans les virages serrés. Réglages dans `regle_vitesse.py`.
+- **Anticiper les virages (à l'essai) :** ajoutez `--anticipate` à `--speed-rule`. Un second modèle, `model_virage.pth`, annonce le braquage dans environ 0,5 s et la voiture ralentit plus tôt. Il ne touche pas à la direction. Pour le réentraîner : `uv run python train_virage.py`.
 - **`Lag detected` :** si ce message s'affiche souvent, la machine n'arrive pas à tenir les 15 images/s. Fermez les autres applications.
 
 ### Enregistrer de nouvelles données
@@ -441,6 +442,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `model_rl.pth` | **Modèle RL** (créé par `train_rl.py`) |
 | `main.py` | **Conduite par l'IA** : capture l'écran, prédit la direction et commande la manette virtuelle. Contient aussi le mode manuel aux flèches |
 | `regle_vitesse.py` | Règle de vitesse simple, sans apprentissage, utilisée par `main.py --speed-rule` |
+| `train_virage.py` | Entraîne `model_virage.pth`, qui annonce les virages pour `main.py --speed-rule --anticipate` |
 | `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
 | `train.py` | **Entraînement** du modèle |
 | `model.py` | **Architecture** du réseau de neurones |
