@@ -1,3 +1,4 @@
+import argparse
 import ctypes
 import cv2
 import time
@@ -11,10 +12,15 @@ from processing import process_frame
 MODEL_PATH = "model.pth"
 THROTTLE = 0.4  # Accélérateur fixe : à baisser si la voiture rate les virages
 
+# Autre modèle à essayer : uv run python main.py --model model_foret.pth
+parser = argparse.ArgumentParser(description="Fait conduire le modèle supervisé dans le jeu.")
+parser.add_argument("--model", default=MODEL_PATH, help="Fichier du modèle (défaut : model.pth)")
+args = parser.parse_args()
+
 # Chargement du modèle entraîné
 device = "cuda" if torch.cuda.is_available() else "cpu"
 model = SteeringNet().to(device)
-model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
+model.load_state_dict(torch.load(args.model, map_location=device))
 model.eval()
 
 gamepad = vg.VX360Gamepad()
@@ -84,6 +90,7 @@ def ai_commands():
 ai_enabled = False
 enter_was_pressed = False
 
+print(f"Model: {args.model}")
 print("Arrows: gas, brake, steering. Enter: AI on/off. Ctrl+C: quit.")
 
 try:

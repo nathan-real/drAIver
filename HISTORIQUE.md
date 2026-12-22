@@ -589,6 +589,18 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 **Choix du meilleur modèle :** `model_rl.pth` est maintenant gardé sur la récompense moyenne des 5 dernières mises à jour, au lieu d'une seule. Exemple dans la session 63–100 : la mise à jour 85 avait été choisie pour son score de 0,82, alors que ses voisines faisaient 0,54 à 0,74 ; c'était surtout une portion de route facile. Avec la moyenne, ce serait la 89 (0,70 en moyenne). Le journal et la courbe montrent aussi cette moyenne. 40/40 tests.
 
+**Clips de forêt et modèle candidat :** Nathan a enregistré 13 clips (1 546 images, 1 min 43), vérifiés un par un. Aucun pont trouvé en plus d'une heure de jeu : pas de clips de pont. Deux entraînements identiques, avec et sans les clips de forêt dans les lots :
+
+| Erreur de test (MSE) | Modèle actuel | Réentraîné sans la forêt (témoin) | **Réentraîné avec la forêt** |
+|---|---|---|---|
+| Conduite normale (5 477 images) | 0,0320 | 0,0305 | 0,0318 |
+| Récupération (722 images) | 0,1107 | 0,1113 | 0,1183 |
+| Forêt (402 images, 3 clips) | 0,0565 | 0,0600 | **0,0362** |
+
+- Erreur en forêt réduite de 36 %, et le témoin montre que cela vient bien des clips. La récupération est un peu moins bonne (+7 %) : écart à surveiller, peut-être dû au hasard (un seul entraînement par version).
+- Le test forêt est petit, et ses clips viennent des mêmes trajets que ceux de l'entraînement.
+- Le candidat est `model_foret.pth` (hors git) ; `model.pth` n'a pas changé. `main.py --model` permet de choisir. À comparer dans le jeu avant de remplacer.
+
 **Suite :** enregistrer des clips de forêt (et de ponts si on en trouve), puis réentraîner le modèle supervisé.
 
 ---
