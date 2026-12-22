@@ -16,9 +16,17 @@ from model import SteeringNet
 from processing import process_frame
 
 DRIVING_RUNS = "dataset/driving/run_*"
-RECOVERY_RUNS = "dataset/recovery/run_*"
 VAL_DRIVING_RUN = "run_20261025_152111"  # Session complète gardée pour le test
-VAL_RECOVERY_EVERY = 10  # 1 clip de récupération sur 10 gardé pour le test
+
+# Clips courts enregistrés avec recorder.py, par catégorie :
+#   (dossiers, part de chaque lot, 1 clip sur N gardé pour le test)
+# La conduite normale prend le reste. Une catégorie sans clip est ignorée : sa part revient à la conduite.
+CATEGORIES = {
+    "recuperation": ("dataset/recovery/run_*", 0.25, 10),
+    "foret": ("dataset/foret/run_*", 0.10, 5),
+    "pont": ("dataset/pont/run_*", 0.05, 5),
+}
+DRIVING = "conduite"  # Nom de la conduite normale dans les affichages
 
 MODEL_PATH = "model.pth"
 PLOT_PATH = "loss.png"
@@ -27,7 +35,6 @@ EPOCHS = 20
 BATCH_SIZE = 128
 LEARNING_RATE = 1e-3
 SMOOTHING_WINDOW = 5  # Nombre d'images de la moyenne glissante (impair)
-RECOVERY_SHARE = 0.25  # Part des clips de récupération dans chaque lot
 SEED = 42
 
 
@@ -54,40 +61,55 @@ def load_run(run_dir):
     return images, steering
 
 
-def load_runs(driving_dirs, recovery_dirs):
-    all_images, all_steering, all_is_recovery = [], [], []
+def load_runs(runs):
+    """Charge {catégorie: [dossiers]}. Retourne (images, directions, numéro de catégorie de chaque image)."""
+    all_images, all_steering, all_groups = [], [], []
 
-    for run_dirs, is_recovery in ((driving_dirs, False), (recovery_dirs, True)):
+    for group, run_dirs in enumerate(runs.values()):
         for run_dir in run_dirs:
             images, steering = load_run(run_dir)
             all_images += images
             all_steering.append(steering)
-            all_is_recovery += [is_recovery] * len(images)
+            all_groups += [group] * len(images)
 
     return (
         torch.stack(all_images),
         torch.tensor(np.concatenate(all_steering), dtype=torch.float32),
-        torch.tensor(all_is_recovery),
+        torch.tensor(all_groups),
     )
 
 
 def split_runs():
+    """Retourne (entraînement, test) : deux dictionnaires {catégorie: [dossiers]} de mêmes catégories."""
     # On sépare par session entière : deux images qui se suivent sont presque identiques
     driving = sorted(glob.glob(DRIVING_RUNS))
-    recovery = sorted(glob.glob(RECOVERY_RUNS))
+    val = {DRIVING: [run for run in driving if os.path.basename(run) == VAL_DRIVING_RUN]}
+    train = {DRIVING: [run for run in driving if run not in val[DRIVING]]}
 
-    val_driving = [run for run in driving if os.path.basename(run) == VAL_DRIVING_RUN]
-    train_driving = [run for run in driving if run not in val_driving]
-    val_recovery = recovery[::VAL_RECOVERY_EVERY]
-    train_recovery = [run for run in recovery if run not in val_recovery]
+    for name, (pattern, _, val_every) in CATEGORIES.items():
+        clips = sorted(glob.glob(pattern))
+        if not clips:
+            continue
+        if len(clips) == 1:
+            raise ValueError(f"Un seul clip « {name} » : il en faut au moins 2 (un pour le test).")
+        val[name] = clips[::val_every]
+        train[name] = [clip for clip in clips if clip not in val[name]]
 
-    return train_driving, train_recovery, val_driving, val_recovery
+    return train, val
 
 
-def sample_weights(is_recovery):
-    # Poids choisis pour que les clips pèsent RECOVERY_SHARE, malgré leur petit nombre
-    weights = torch.full((len(is_recovery),), (1 - RECOVERY_SHARE) / (~is_recovery).sum())
-    weights[is_recovery] = RECOVERY_SHARE / is_recovery.sum()
+def group_shares(names):
+    # Part de chaque catégorie présente ; la conduite normale prend ce qui reste
+    shares = {name: CATEGORIES[name][1] for name in names if name != DRIVING}
+    shares[DRIVING] = 1 - sum(shares.values())
+    return [shares[name] for name in names]
+
+
+def sample_weights(groups, shares):
+    # Poids choisis pour que chaque catégorie pèse sa part, malgré son nombre d'images
+    weights = torch.zeros(len(groups))
+    for group, share in enumerate(shares):
+        weights[groups == group] = share / (groups == group).sum()
     return weights
 
 
@@ -128,17 +150,32 @@ def run_train_epoch(model, loader, optimizer, device):
 
 
 @torch.no_grad()
-def evaluate(model, images, steering, weights, device):
-    # Erreur pondérée, avec le même équilibre route/récupération qu'à l'entraînement
+def squared_errors(model, images, steering, device):
+    # Erreur au carré de chaque image de test
     model.eval()
-    squared_errors = []
+    errors = []
 
     for start in range(0, len(images), 512):
         batch = images[start : start + 512].to(device)
         target = steering[start : start + 512].to(device)
-        squared_errors.append((model(batch) - target).pow(2).cpu())
+        errors.append((model(batch) - target).pow(2).cpu())
 
-    return ((torch.cat(squared_errors) * weights).sum() / weights.sum()).item()
+    return torch.cat(errors)
+
+
+def evaluate(model, images, steering, weights, device):
+    # Erreur pondérée, avec le même équilibre entre catégories qu'à l'entraînement
+    errors = squared_errors(model, images, steering, device)
+    return ((errors * weights).sum() / weights.sum()).item()
+
+
+def print_comparison(names, groups, old_errors, new_errors):
+    # Erreur par catégorie, sur les mêmes images de test : ancien modèle contre nouveau
+    print(f"{'Erreur de test (MSE)':22s} {'images':>7s} {'ancien':>8s} {'nouveau':>8s}")
+    for group, name in enumerate(names):
+        selected = groups == group
+        old = f"{old_errors[selected].mean():8.4f}" if old_errors is not None else f"{'-':>8s}"
+        print(f"{name:22s} {selected.sum():7d} {old} {new_errors[selected].mean():8.4f}")
 
 
 def save_plot(train_losses, val_losses, ymax=None):
@@ -161,26 +198,39 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Device: {device}")
 
-    train_driving, train_recovery, val_driving, val_recovery = split_runs()
-    if not val_driving:
+    train_runs, val_runs = split_runs()
+    if not val_runs[DRIVING]:
         raise ValueError(f"{VAL_DRIVING_RUN} not found in {DRIVING_RUNS}")
+    names = list(train_runs)
+    shares = group_shares(names)
 
     print("Loading images...")
-    train_images, train_steering, train_is_recovery = load_runs(train_driving, train_recovery)
-    val_images, val_steering, val_is_recovery = load_runs(val_driving, val_recovery)
-    print(
-        f"Train: {len(train_images)} images ({train_is_recovery.sum()} recovery). "
-        f"Test: {len(val_images)} images ({val_is_recovery.sum()} recovery)."
-    )
+    train_images, train_steering, train_groups = load_runs(train_runs)
+    val_images, val_steering, val_groups = load_runs(val_runs)
+    train_weights = sample_weights(train_groups, shares)
+    for group, (name, share) in enumerate(zip(names, shares)):
+        count = (train_groups == group).sum().item()
+        repeats = share * len(train_images) / count  # Trop élevé : le modèle risque d'apprendre ces clips par cœur
+        print(f"  {name:13s} {len(train_runs[name]):4d} runs, {count:6d} images, {share:4.0%} des lots "
+              f"(chaque image vue ~{repeats:.1f} fois par epoch) | test : {len(val_runs[name])} runs, "
+              f"{(val_groups == group).sum()} images")
 
     train_dataset = DrivingDataset(train_images, train_steering, flip=True)
     sampler = WeightedRandomSampler(
-        sample_weights(train_is_recovery), num_samples=len(train_dataset)
+        train_weights, num_samples=len(train_dataset)
     )
     train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, sampler=sampler)
-    val_weights = sample_weights(val_is_recovery)
+    val_weights = sample_weights(val_groups, shares)
 
     model = SteeringNet().to(device)
+
+    # Erreurs du modèle actuel, mesurées avant qu'il soit remplacé, pour comparer à la fin
+    old_errors = None
+    if os.path.exists(MODEL_PATH):
+        old_model = SteeringNet().to(device)
+        old_model.load_state_dict(torch.load(MODEL_PATH, map_location=device))
+        old_errors = squared_errors(old_model, val_images, val_steering, device)
+
     optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
     best_val_loss = float("inf")
@@ -203,6 +253,8 @@ def main():
         print(message)
 
     save_plot(train_losses, val_losses)
+    model.load_state_dict(torch.load(MODEL_PATH, map_location=device))  # Le meilleur, pas le dernier
+    print_comparison(names, val_groups, old_errors, squared_errors(model, val_images, val_steering, device))
     print(f"Best test loss: {best_val_loss:.4f}. Model: {MODEL_PATH}, curve: {PLOT_PATH}.")
 
 

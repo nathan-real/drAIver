@@ -552,7 +552,14 @@ Elle s'ouvre avec `train_rl.py` et `play_rl.py` (qui calcule les points comme à
 
 **Reste à vérifier :** les ponts, une seule roue dans l'herbe, les virages très serrés.
 
-**Suite :** enregistrer des clips (forêts, virages serrés, ponts si on en trouve), puis réentraîner le modèle supervisé.
+**Préparation des nouveaux clips :**
+- **`recorder.py`** : catégorie choisie au lancement (`recuperation`, `foret`, `pont`), un dossier par catégorie, clip arrêté avec un bip d'alerte si une fenêtre recouvre le jeu.
+- **`train.py`** : part de chaque catégorie réglable (25 % récupération, 10 % forêt, 5 % pont, le reste en conduite normale), clips gardés pour le test dans chacune, comparaison ancien / nouveau modèle à la fin. Sans nouveaux clips, séparations et poids sont identiques à avant (vérifié).
+- **Pas de catégorie « virages serrés »** (Nathan) : le dataset en contient déjà, et le modèle les passe à 0,4. Les sorties venaient surtout de la vitesse à 0,6.
+
+**Constat sur le frein :** les 8 sessions de conduite contiennent 792 freinages (frein > 0,1 sur 16 % des images, 0,88 en moyenne environ quand on freine). Ces valeurs ne servent pas encore. Piste : les utiliser pour que l'IA sache déjà freiner au début du RL.
+
+**Suite :** enregistrer des clips de forêt (et de ponts si on en trouve), puis réentraîner le modèle supervisé.
 
 ---
 

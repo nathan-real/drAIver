@@ -144,16 +144,19 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 Branchez une manette PS4, puis lancez :
 
 ```powershell
-uv run python recorder.py
+uv run python recorder.py foret
 ```
+
+La catégorie est `recuperation`, `foret` ou `pont` (sans argument, le programme la demande). Chacune a son dossier (`dataset/recovery`, `dataset/foret`, `dataset/pont`) et son poids dans l'entraînement.
 
 | Action | Effet |
 |---|---|
 | **Carré** | Démarre un clip, avec 2 bips aigus |
 | **Carré** à nouveau | Arrête le clip, avec 1 long bip grave |
+| Une fenêtre recouvre le jeu | Le clip s'arrête, avec 3 bips aigus rapides ; ce qui précède est gardé |
 | `Ctrl+C` | Quitte le programme |
 
-Seul ce qui se passe entre deux appuis sur carré est enregistré. Chaque clip est sauvegardé dans son propre dossier : `dataset/recovery/run_<date>_<heure>/`. Un clip raté se supprime simplement en effaçant son dossier.
+Seul ce qui se passe entre deux appuis sur carré est enregistré. Chaque clip est sauvegardé dans son propre dossier : `run_<date>_<heure>/`, dans celui de sa catégorie. Un clip raté se supprime simplement en effaçant son dossier.
 
 Pour vérifier que la manette est bien lue :
 
@@ -328,6 +331,7 @@ Une partie des données est mise de côté et **jamais montrée au modèle penda
 
 - **Conduite normale :** toute la session `run_20261025_152111`.
 - **Récupération :** 1 clip sur 10.
+- **Forêt et pont :** 1 clip sur 5, dès qu'il y en a (au moins 2 clips par catégorie).
 
 Cela donne **46 139 images d'entraînement et 6 003 images de test**.
 
@@ -336,6 +340,8 @@ On sépare **par session entière**, et non image par image. Deux images conséc
 ### 4. Rééquilibrer
 
 Les clips de récupération ne représentent qu'environ 8 % des images. Un `WeightedRandomSampler` les tire plus souvent, pour qu'ils pèsent **25 % de chaque lot**. Le modèle apprend ainsi vraiment à revenir sur la route.
+
+Les clips de forêt (10 %) et de pont (5 %) sont traités de la même façon ; la conduite normale prend le reste. Une catégorie sans clip est ignorée. `train.py` affiche combien de fois chaque image est vue par epoch : si ce nombre est élevé (au-delà de 5 environ), il faut plus de clips, sinon le modèle les apprend par cœur. À la fin, il compare l'ancien et le nouveau modèle, catégorie par catégorie, sur les mêmes images de test.
 
 ### 5. Augmenter les données
 
@@ -382,7 +388,7 @@ Ils sont en haut de `train.py` :
 | `BATCH_SIZE` | 128 | Nombre d'images par lot |
 | `LEARNING_RATE` | 0.001 | Taille des ajustements à chaque étape |
 | `SMOOTHING_WINDOW` | 5 | Nombre d'images de la moyenne glissante |
-| `RECOVERY_SHARE` | 0.25 | Part des clips de récupération dans chaque lot |
+| `CATEGORIES` | 0.25 / 0.10 / 0.05 | Dossier, part de chaque lot (récupération / forêt / pont) et part gardée pour le test |
 
 ---
 
@@ -523,7 +529,7 @@ uv run python play_rl.py          # 4. Faire conduire le modèle appris (model_r
 uv run python tests/test_rl.py    # Tests, sans le jeu
 ```
 
-Rien ne doit recouvrir la fenêtre du jeu, car la capture copie l'écran. Pendant `train_rl.py`, si une fenêtre passe sur le jeu, l'entraînement se met en pause et jette la collecte en cours ; cliquer sur le jeu le fait repartir. Les autres programmes (`recorder.py`, `main.py`, `play_rl.py`) n'ont pas cette protection.
+Rien ne doit recouvrir la fenêtre du jeu, car la capture copie l'écran. Pendant `train_rl.py`, si une fenêtre passe sur le jeu, l'entraînement se met en pause et jette la collecte en cours ; cliquer sur le jeu le fait repartir. `recorder.py` arrête le clip dans ce cas ; `main.py` et `play_rl.py` n'ont pas cette protection.
 
 Pendant `train_rl.py` et `play_rl.py`, une **fenêtre de suivi** s'ouvre à droite du jeu. Elle montre en direct la direction, l'accélérateur et le frein envoyés à la manette, les points gagnés ou perdus à chaque image (avec le total de l'épisode), la part de route vue devant les roues, et une courbe des 10 dernières secondes. `--sans-suivi` la désactive. Un seul programme doit piloter le jeu à la fois : Entrée et Échap sont lus sur tout le PC.
 
