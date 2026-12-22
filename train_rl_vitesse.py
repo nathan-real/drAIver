@@ -1,0 +1,70 @@
+"""RL de vitesse : l'IA apprend à quelle vitesse prendre chaque portion de route. model.pth garde le volant.
+
+Départ : la règle de --target-speed (80 / 60 km/h, aucune sortie). L'IA apprend à s'en écarter pour rouler plus vite
+sans sortir. Détails dans rl/speed_env.py.
+
+  uv run python lancer_jeu.py
+  uv run python train_rl_vitesse.py                                          # nouvelle session
+  uv run python train_rl_vitesse.py --resume rl_runs/<session>/latest.pt     # continuer
+  uv run python train_rl_vitesse.py --sim --updates 5                        # essai sans le jeu
+
+Entrée = pause / reprise, Échap = arrêt propre. Meilleur modèle : model_rl_vitesse.pth, à essayer avec
+play_rl_vitesse.py. Journaux et courbes : rl_runs/vitesse_<date>/.
+"""
+
+import argparse
+import time
+
+import torch
+
+from rl.speed_env import SpeedConfig, SpeedEnv
+from rl.speed_policy import SpeedPolicy
+from rl.speed_trainer import speed_ppo_config, train
+
+BEST_MODEL = "model_rl_vitesse.pth"
+
+
+def countdown():
+    print("Cliquez sur le jeu, voiture sur la route, compteur caché (U).")
+    for remaining in range(5, 0, -1):
+        print(f"  démarrage dans {remaining}...", end="\r", flush=True)
+        time.sleep(1)
+    print(" " * 40)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RL de vitesse, volant bloqué")
+    parser.add_argument("--resume", help="latest.pt d'une session à continuer")
+    parser.add_argument("--updates", type=int, default=160, help="Nombre total de mises à jour (~2 min 20 chacune)")
+    parser.add_argument("--output", default=None, help=f"Meilleur modèle (défaut : {BEST_MODEL}, rien avec --sim)")
+    parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+
+    torch.manual_seed(args.seed)
+    checkpoint, config = None, SpeedConfig()
+    if args.resume:
+        checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
+        if checkpoint.get("kind") != "vitesse":
+            raise SystemExit("Cette session n'est pas un RL de vitesse (ancien RL : train_rl.py).")
+        config = SpeedConfig(**checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
+        print(f"Reprise à la mise à jour {checkpoint['update']}")
+
+    if args.sim:
+        from rl.speed_sim import ToyWorld
+
+        world, control, output = ToyWorld(args.seed), None, args.output
+    else:
+        from rl.speed_game import GameWorld
+        from rl.windows_io import KeyboardControl, keep_awake
+
+        keep_awake()
+        world = GameWorld("cuda" if torch.cuda.is_available() else "cpu")
+        control, output = KeyboardControl(), args.output or BEST_MODEL
+        countdown()
+    train(SpeedEnv(world, config), SpeedPolicy(), speed_ppo_config(), best_path=output, n_updates=args.updates,
+          control=control, checkpoint=checkpoint)
+
+
+if __name__ == "__main__":
+    main()

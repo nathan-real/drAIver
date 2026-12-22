@@ -55,6 +55,7 @@ Objectifs par priorité :
 | 17 | 22/12/2026 | Troisième modèle supervisé, avec des clips de forêt | **Meilleur dans le jeu** ; erreur en forêt réduite de 36 % |
 | 18 | 22/12/2026 | Longue session de RL (100 mises à jour) avec le frein « fort ou rien » | **Échec** : l'IA a désappris le frein, sort plus souvent, et la direction s'est un peu abîmée |
 | 19 | 22/12/2026 | Vitesse estimée à l'image, et vitesse visée selon le virage | **Aucune sortie en 5,6 min** avec `--target-speed` ; vitesse estimée à 3 km/h près |
+| 20 | 22/12/2026 | RL de vitesse, volant bloqué | Codé ; bat la règle dans un petit monde simulé, **pas encore essayé dans le jeu** |
 
 ---
 
@@ -782,17 +783,47 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 
 ---
 
+### Étape 20 : RL de vitesse, volant bloqué (codé, pas encore essayé dans le jeu)
+
+**Date :** 22/12/2026 · **Auteur :** Nathan (avec Claude Code)
+
+**Pourquoi :** le premier RL (étape 18) apprenait la direction et le frein en même temps : il a abîmé l'une et désappris l'autre. La vitesse estimée à l'image (étape 19) permet enfin une récompense claire : la distance parcourue.
+
+**Ce qui a été fait :**
+
+- **Ce que l'IA décide :** environ deux fois par seconde, un écart à la vitesse visée par la règle 80 / 60, de −30 à +30 km/h. La règle choisit ensuite les pédales. `model.pth` garde le volant et n'est jamais modifié.
+- **Ce qu'elle voit :** vitesse, volant et virage annoncé sur la dernière seconde, route sous la voiture, et les 100 valeurs internes de `model.pth` et `model_virage.pth`, qui décrivent la route.
+- **Récompense :** distance parcourue sur la route, moins 30 à chaque sortie, soit environ 16 s de conduite à 100 km/h.
+- **Ce qui compte comme une sortie :** les deux côtés hors route pendant 1 s, ou un seul pendant 2 s. Mesuré sur 53 min de conduite humaine : 3 fausses sorties. La touche R vient après environ 4 s.
+- **Fichiers :** `rl/speed_env.py`, `rl/speed_game.py`, `rl/speed_policy.py`, `rl/speed_trainer.py`, `rl/speed_sim.py`, `train_rl_vitesse.py`, `play_rl_vitesse.py`, `tests/test_rl_vitesse.py`.
+
+**Résultat, dans un petit monde simulé seulement** (certains virages y passent plus vite que d'autres pour le même braquage). Test de 4 000 décisions, environ 35 min de conduite :
+
+| | Vitesse moyenne | Sorties par 10 min | Score |
+|---|---|---|---|
+| Règle seule | 67 km/h | 0 | 0,67 |
+| Règle + 9 km/h partout | 73 km/h | 3,9 | 0,62 |
+| RL, 3 essais de 160 mises à jour | 75, 79 et 81 km/h | 0,3, 0,6 et 2,5 | 0,74, 0,78 et 0,74 |
+
+- Premier réglage (gamma 0,97) : un essai sur trois faisait moins bien que la règle. Une décision est maintenant jugée sur les ~5 s qui suivent (gamma 0,9).
+- L'IA va plus vite que la règle, mais **pas sans aucune sortie** : avec cette récompense, elle accepte d'en faire quelques-unes si elle gagne assez de vitesse.
+- Ce monde est inventé : il prouve que le programme apprend, pas que le RL battra la règle dans Slow Roads.
+
+**Décision / suite :** essai court dans le jeu (vérifier la détection des sorties avec F9), puis longues sessions, puis comparaison avec la règle seule et avec Nathan sur les mêmes 6,5 km.
+
+---
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
-- **En cours :** remonter les vitesses visées par petits pas. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** RL de vitesse, volant bloqué (étape 20), à essayer dans le jeu. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. remonter les vitesses visées par petits pas (`vitesse_visee.py`), et confirmer sur d'autres routes ;
-  2. décider si un RL qui n'apprend que la vitesse visée, direction bloquée, vaut la peine : il devra faire mieux que cette règle ;
+  1. essai court puis longues sessions de `train_rl_vitesse.py`, et comparaison avec la règle seule et avec Nathan sur 6,5 km ;
+  2. améliorer la direction (DAgger : Nathan corrige l'IA, et ces corrections servent à réentraîner), puis autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.

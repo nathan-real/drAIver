@@ -1,0 +1,168 @@
+"""Tests du RL de vitesse, sans le jeu. Lancer : uv run python tests/test_rl_vitesse.py"""
+
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.chdir(ROOT)
+
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+
+from rl.speed_env import OBS_SIZE, Reading, SpeedConfig, SpeedEnv  # noqa: E402
+from rl.speed_policy import SpeedPolicy  # noqa: E402
+from rl.speed_sim import ToyWorld  # noqa: E402
+from rl.speed_trainer import LoopGuard, NoControl, drive, speed_ppo_config, train  # noqa: E402
+from vitesse_visee import TargetSpeedRule  # noqa: E402
+
+
+class FixedWorld(ToyWorld):
+    """Voiture à vitesse constante ; road(image) donne la part de route à gauche et à droite."""
+
+    def __init__(self, road=lambda i: (1.0, 1.0), change=20.0, covered=()):
+        super().__init__()
+        self.road, self.change, self.covered, self.reads, self.checks = road, change, covered, 0, 0
+
+    def read(self):
+        self.reads += 1
+        return Reading(0.0, 0.0, 80.0, *self.road(self.reads), self.change)
+
+    def covered_by(self):
+        self.checks += 1
+        return "VS Code" if self.checks in self.covered else None
+
+
+def run(world, decisions):
+    env = SpeedEnv(world)
+    env.reset()
+    results = []
+    for _ in range(decisions):
+        results.append(env.step(0.0))
+        if results[-1][2]:
+            break
+    return results
+
+
+def test_reward_is_distance():
+    results = run(FixedWorld(), 5)
+    assert abs(results[-1][1] - 0.8) < 1e-6 and not results[-1][2]
+    assert results[-1][0].shape == (OBS_SIZE,) and results[-1][0].dtype == np.float32
+
+
+def test_one_penalty_per_exit_then_respawn():
+    results = run(FixedWorld(lambda i: (1.0, 1.0) if i < 60 else (0.0, 0.0)), 40)
+    assert sum(r[3]["exits"] for r in results) == 1
+    assert results[-1][2] and results[-1][3]["reason"] == "off_road"
+    assert sum(r[3]["frames"] for r in results) == 60 - 5 - 1 + 60  # ~4 s pour revenir
+
+
+def test_short_bite_and_recovery():
+    # Une roue dans l'herbe 1 s : pas une sortie. Dehors 2,5 s puis retour : une sortie, sans touche R
+    short = run(FixedWorld(lambda i: (0.0, 1.0) if 60 <= i < 75 else (1.0, 1.0)), 20)
+    assert sum(r[3]["exits"] for r in short) == 0 and not short[-1][2]
+    longer = run(FixedWorld(lambda i: (0.0, 1.0) if 60 <= i < 98 else (1.0, 1.0)), 20)
+    assert sum(r[3]["exits"] for r in longer) == 1 and not longer[-1][2]
+
+
+def test_no_points_off_road():
+    results = run(FixedWorld(lambda i: (1.0, 1.0) if i < 61 else (0.0, 0.0)), 12)
+    assert results[-1][3]["progress"] == 0
+
+
+def test_stuck_car():
+    results = run(FixedWorld(change=1.0), 20)
+    assert results[-1][3]["reason"] == "stuck" and results[-1][3]["exits"] == 1
+
+
+def test_zero_offset_is_the_rule():
+    a, b = TargetSpeedRule(80, 60), TargetSpeedRule(80, 60)
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        s, h, v = rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(0, 130)
+        assert a.pedals(s, h, v) == b.pedals(s, h, v, 0.0, 40, 140)
+    a.reset()
+    a.pedals(0, 0, 80, 20, 40, 140)
+    assert abs(a.target - 100) < 1e-9
+    a.pedals(0, 0, 80, 90, 40, 140)
+    assert a.target == 140
+
+
+def test_untrained_policy_drives_like_the_rule():
+    policy = SpeedPolicy()
+    assert policy.act(torch.randn(8, OBS_SIZE), True)[0].abs().max() == 0
+
+
+def test_loop_guard():
+    guard = LoopGuard(SpeedConfig())
+    ends = [guard.step(reason) for _ in range(3) for reason in ("", "", "off_road")]
+    assert ends == [False] * 8 + [True]
+
+
+def test_covered_game_breaks_the_drive():
+    env = SpeedEnv(FixedWorld(covered=(4,)))
+    items = list(drive(env, lambda obs: (0.0, None), 6, NoControl(), lambda *a: None))
+    assert items.count(None) == 1 and len(items) == 7
+
+
+def test_train_save_and_resume():
+    with tempfile.TemporaryDirectory() as folder:
+        config, quiet = speed_ppo_config(rollout_steps=64, critic_warmup_updates=1), lambda *a: None
+        best, latest = os.path.join(folder, "best.pth"), os.path.join(folder, "latest.pt")
+        policy = SpeedPolicy()
+        rows = train(SpeedEnv(ToyWorld(1)), policy, config, folder, best, 3, log=quiet)
+        assert [r["update"] for r in rows] == [1, 2, 3] and os.path.exists(best)
+        assert policy.actor[-1].weight.abs().max() > 0
+        checkpoint = torch.load(latest, weights_only=False)
+        again = SpeedPolicy()
+        rows = train(SpeedEnv(ToyWorld(2)), again, config, folder, best, 4, log=quiet, checkpoint=checkpoint)
+        assert [r["update"] for r in rows] == [1, 2, 3, 4]
+        assert os.path.exists(os.path.join(folder, "progress.png"))
+        with open(os.path.join(folder, "log.csv")) as file:
+            assert len(file.readlines()) == 5
+
+
+def test_game_world_matches_main():
+    """Mêmes directions que main.py sur une vraie image, et lecture assez rapide."""
+    import time
+
+    import cv2
+
+    from model import SteeringNet
+    from processing import process_frame
+    from rl.speed_game import GameWorld
+
+    image = cv2.imread(IMAGE)
+    assert image is not None and image.shape == (720, 1280, 3), IMAGE
+
+    class Live:
+        grab = staticmethod(lambda: image)
+        speed = staticmethod(lambda: 70.0)
+        close = staticmethod(lambda: None)
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    world = GameWorld(device, live=Live(), pad=ToyWorld())
+    reading = world.read()
+    model = SteeringNet().to(device)
+    model.load_state_dict(torch.load("model.pth", map_location=device))
+    x = torch.from_numpy(process_frame(cv2.resize(image, (128, 72), interpolation=cv2.INTER_LINEAR)))
+    with torch.no_grad():
+        expected = model.eval()(x.permute(2, 0, 1)[None].to(device)).item()
+    assert abs(reading.steering - expected) < 1e-5 and reading.features.shape == (100,)
+    assert reading.road_left > 0.5 and reading.road_right > 0.5
+    started = time.perf_counter()
+    for _ in range(30):
+        change = world.read().change
+    duration = (time.perf_counter() - started) / 30
+    print(f"  lecture d'une image : {1000 * duration:.0f} ms")
+    assert change == 0 and duration < 0.05
+
+
+IMAGE = "settings/capture_capot_2026-12-19_1280x720.png"
+
+if __name__ == "__main__":
+    for name, function in list(globals().items()):
+        if name.startswith("test_"):
+            function()
+            print("OK", name)

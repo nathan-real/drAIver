@@ -35,27 +35,33 @@ BRAKE_MAX = 0.9
 
 
 class TargetSpeedRule:
-    def __init__(self):
+    def __init__(self, straight=None, turn=None):
+        # Vitesses visées : celles du haut du fichier, sauf si on en donne d'autres (RL de vitesse)
+        self.straight = SPEED_STRAIGHT if straight is None else straight
+        self.turn = SPEED_TURN if turn is None else turn
         self.fallback = SpeedRule()  # Si la vitesse est inconnue : l'ancienne règle, avec l'annonce des virages
         self.reset()
 
     def reset(self):
         """À appeler quand l'IA reprend la main."""
         self.recent, self.recent_ahead = [], []
-        self.target = SPEED_STRAIGHT
+        self.base = self.target = self.straight
         self.speed = None  # Vitesse retenue, sans les hausses impossibles
         self.fallback.reset()
 
-    def pedals(self, steering, ahead, kmh):
-        """Retourne (accélérateur, frein). kmh : vitesse estimée, ou None si elle est inconnue."""
+    def pedals(self, steering, ahead, kmh, offset=0.0, lowest=0.0, highest=250.0):
+        """Retourne (accélérateur, frein). kmh : vitesse estimée, ou None si elle est inconnue.
+
+        offset : écart ajouté à la vitesse visée par le RL de vitesse, entre `lowest` et `highest` km/h."""
         now = SpeedRule._smooth(self.recent, steering)
         coming = SpeedRule._smooth(self.recent_ahead, ahead)
         fallback = self.fallback.pedals(steering, ahead)  # Toujours à jour, pour prendre le relais sans à-coup
 
         turn = max(abs(now), abs(coming))
         amount = min(max((turn - STEER_STRAIGHT) / (STEER_TURN - STEER_STRAIGHT), 0.0), 1.0)
-        wanted = SPEED_STRAIGHT + amount * (SPEED_TURN - SPEED_STRAIGHT)
-        self.target = min(wanted, self.target + TARGET_RISE * FRAME_TIME)
+        wanted = self.straight + amount * (self.turn - self.straight)
+        self.base = min(wanted, self.base + TARGET_RISE * FRAME_TIME)
+        self.target = min(max(self.base + offset, lowest), highest)
         if kmh is None:
             self.speed = None
             return fallback

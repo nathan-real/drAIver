@@ -449,6 +449,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `train_vitesse.py` | Entraîne `model_vitesse.pth` avec les sessions de `dataset/vitesse/` |
 | `vitesse_image.py` | Le modèle de vitesse, et la capture en continu qui l'alimente pendant la conduite |
 | `vitesse_visee.py` | Règle de `main.py --target-speed` : vitesse à viser selon le virage, et pédales pour la tenir |
+| `train_rl_vitesse.py`, `play_rl_vitesse.py` | RL de vitesse, volant bloqué : entraînement, puis conduite et mesure (`rl/speed_*.py`) |
 | `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
 | `train.py` | **Entraînement** du modèle |
 | `model.py` | **Architecture** du réseau de neurones |
@@ -554,6 +555,18 @@ Rien ne doit recouvrir la fenêtre du jeu, car la capture copie l'écran. Pendan
 Pendant `train_rl.py` et `play_rl.py`, une **fenêtre de suivi** s'ouvre à droite du jeu. Elle montre en direct la direction, l'accélérateur et le frein envoyés à la manette, les points gagnés ou perdus à chaque image (avec le total de l'épisode), la part de route vue devant les roues, et une courbe des 10 dernières secondes. `--sans-suivi` la désactive. Un seul programme doit piloter le jeu à la fois : Entrée et Échap sont lus sur tout le PC.
 
 `train_rl.py --sim` lance la même chaîne sur un faux jeu intégré, pour vérifier que tout tourne sans Slow Roads. Le modèle supervisé n'y saura pas conduire (il a appris sur Slow Roads) : c'est un test de fonctionnement, pas de performance.
+
+### RL de vitesse, volant bloqué
+
+Nouvelle approche (étape 20 de l'historique). `model.pth` garde le volant ; l'IA choisit seulement de rouler plus ou moins vite que la règle de `--target-speed`. Elle gagne des points pour la distance parcourue et en perd à chaque sortie.
+
+```
+uv run python lancer_jeu.py
+uv run python train_rl_vitesse.py --updates 10                          # essai court, ~25 min
+uv run python train_rl_vitesse.py --resume rl_runs/<session>/latest.pt  # continuer jusqu'à 160
+uv run python play_rl_vitesse.py --km 6.5                               # le RL, chronométré sur 6,5 km
+uv run python play_rl_vitesse.py --km 6.5 --rule                        # la règle seule, pour comparer
+```
 
 ### Ce qui reste à valider dans le vrai jeu
 

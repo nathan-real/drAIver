@@ -23,8 +23,8 @@ from .config import PPOConfig
 class RolloutBuffer:
     """Mémoire d'une collecte. Les observations restent en uint8 pour économiser la RAM."""
 
-    def __init__(self, steps, obs_shape, action_dim):
-        self.obs = np.zeros((steps, *obs_shape), np.uint8)
+    def __init__(self, steps, obs_shape, action_dim, dtype=np.uint8):
+        self.obs = np.zeros((steps, *obs_shape), dtype)
         self.actions = np.zeros((steps, action_dim), np.float32)  # Actions brutes (non bornées)
         self.log_probs = np.zeros(steps, np.float32)
         self.values = np.zeros(steps, np.float32)
