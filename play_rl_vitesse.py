@@ -16,7 +16,7 @@ import time
 import torch
 
 from rl.config import FRAME_TIME
-from rl.speed_env import SpeedConfig, SpeedEnv
+from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
 from rl.speed_policy import SpeedPolicy
 from rl.speed_trainer import NoControl, Stopped, drive, summarize
 from train_rl_vitesse import BEST_MODEL, countdown
@@ -60,7 +60,7 @@ def main():
             raise SystemExit(f"{args.model} n'existe pas encore : lancez d'abord train_rl_vitesse.py.")
         saved = torch.load(args.model, map_location="cpu", weights_only=False)
         policy.load_state_dict(saved["policy"])
-        config = SpeedConfig(**saved["speed_config"])
+        config = load_speed_config(saved["speed_config"])
 
     def choose(obs):
         return (0.0 if args.rule else policy.act(torch.from_numpy(obs).unsqueeze(0), True)[0].item()), None

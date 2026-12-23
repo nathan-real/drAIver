@@ -36,6 +36,8 @@ class SpeedConfig:
     base_straight: float = 80.0
     base_turn: float = 60.0
     offset_scale: float = 30.0  # Une action de 1 = 30 km/h d'écart avec la règle
+    min_offset: float = -30.0
+    max_offset: float = 50.0  # Plafond : 30 jusqu'à la mise à jour 41 de la première longue session (HISTORIQUE, étape 20)
     min_target: float = 40.0
     max_target: float = 140.0
     decision_frames: int = 8  # ~0,53 s
@@ -60,6 +62,11 @@ class SpeedConfig:
     unstick_throttle: float = 1.0
     loop_short_steps: int = 15  # Décisions (~8 s) : épisode court, la voiture est peut-être coincée
     loop_episodes: int = 3
+
+
+def load_speed_config(saved):
+    """Réglages enregistrés avec un modèle. Les premiers n'avaient pas de plafond noté : il était de 30 km/h."""
+    return SpeedConfig(**{"max_offset": 30.0, **saved})
 
 
 @dataclass
@@ -179,9 +186,9 @@ class SpeedEnv:
         self.world.neutral()
 
     def step(self, action):
-        """action : écart voulu, -1 à 1. Retourne (observation, récompense, terminé, info)."""
+        """action : écart voulu (1 = offset_scale km/h). Retourne (observation, récompense, terminé, info)."""
         cfg = self.config
-        self.offset = float(np.clip(action, -1.0, 1.0)) * cfg.offset_scale
+        self.offset = float(np.clip(action * cfg.offset_scale, cfg.min_offset, cfg.max_offset))
         progress, speeds, targets, brakes = 0.0, [], [], []
         exits, shown, reason = 0, 0, ""
 

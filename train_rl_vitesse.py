@@ -17,7 +17,7 @@ import time
 
 import torch
 
-from rl.speed_env import SpeedConfig, SpeedEnv
+from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
 from rl.speed_policy import SpeedPolicy
 from rl.speed_trainer import speed_ppo_config, train
 
@@ -36,6 +36,8 @@ def main():
     parser = argparse.ArgumentParser(description="RL de vitesse, volant bloqué")
     parser.add_argument("--resume", help="latest.pt d'une session à continuer")
     parser.add_argument("--updates", type=int, default=160, help="Nombre total de mises à jour (~2 min 20 chacune)")
+    parser.add_argument("--max-offset", type=float, help="Écart maximal avec la règle, en km/h (défaut : 50, ou celui "
+                        "de la session reprise)")
     parser.add_argument("--output", default=None, help=f"Meilleur modèle (défaut : {BEST_MODEL}, rien avec --sim)")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
@@ -48,8 +50,12 @@ def main():
         checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
         if checkpoint.get("kind") != "vitesse":
             raise SystemExit("Cette session n'est pas un RL de vitesse (ancien RL : archives/premier_rl/train_rl.py).")
-        config = SpeedConfig(**checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
+        config = load_speed_config(checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
         print(f"Reprise à la mise à jour {checkpoint['update']}")
+
+    if args.max_offset is not None:
+        config.max_offset = args.max_offset
+    print(f"Écart avec la règle : de {config.min_offset:.0f} à +{config.max_offset:.0f} km/h")
 
     monitor = None
     if args.sim:

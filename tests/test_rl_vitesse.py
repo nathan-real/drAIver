@@ -89,6 +89,18 @@ def test_zero_offset_is_the_rule():
     assert a.target == 140
 
 
+def test_offset_ceiling():
+    from rl.speed_env import load_speed_config
+
+    env = SpeedEnv(FixedWorld())
+    env.reset()
+    assert abs(env.step(1.4)[3]["offset"] - 42) < 1e-6 and env.step(3.0)[3]["offset"] == 50
+    assert env.step(-3.0)[3]["offset"] == -30
+    old = SpeedEnv(FixedWorld(), load_speed_config({"offset_scale": 30.0}))  # Modèle d'avant le changement
+    old.reset()
+    assert old.step(1.4)[3]["offset"] == 30
+
+
 def test_untrained_policy_drives_like_the_rule():
     policy = SpeedPolicy()
     assert policy.act(torch.randn(8, OBS_SIZE), True)[0].abs().max() == 0

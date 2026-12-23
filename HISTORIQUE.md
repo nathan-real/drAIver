@@ -824,7 +824,8 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 **Longue session (23/12/2026), route de graine `210b05da` :** choisie différente de la route des mesures (`6a461b66`), pour ne pas tester l'IA sur une route apprise. Les mises à jour 1 à 5 viennent de l'essai court, dont la graine n'a pas été notée.
 
 - Arrêt à la mise à jour 11 : la fenêtre du jeu est passée à 1078 pixels de large. **Cause :** connexion avec Moonlight, téléphone en portrait. Le serveur a créé un écran virtuel de 1080 × 1920 et Windows y a réduit la fenêtre. Le programme se met maintenant en pause et replace la fenêtre au lieu de s'arrêter. Mieux vaut quand même ne pas se connecter pendant un entraînement.
-- Mises à jour 6 à 11 : de 69 à 73 km/h, 3 sorties en 14 min. Trop court pour conclure.
+- **Plafond +30 (mises à jour 1 à 41) :** l'écart moyen passe de 0 à +26 km/h et la vitesse de 66 à environ 90 km/h, sans hausse nette des sorties (5 en 23 min au début, 4 en 20 min entre les mises à jour 31 et 39). L'IA distingue encore peu les routes : +27 en ligne droite, +24 en virage serré.
+- **Plafond relevé à +50 après la mise à jour 41** (idée de Nathan) : 45 % des essais butaient sur +30, donc l'IA ne pouvait plus comparer les vitesses au-dessus. Points et réseau inchangés. Dans les courbes, il faut lire **deux phases**. L'IA d'avant est gardée dans `archives/modeles/model_rl_vitesse_plafond30.pth`.
 
 **Décision / suite :** longue session de 160 mises à jour, puis comparaison avec la règle seule et avec Nathan sur les mêmes 6,5 km.
 

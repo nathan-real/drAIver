@@ -78,7 +78,7 @@ class SpeedDashboard(Dashboard):
             word = "comme la règle" if abs(offset) < 2 else "plus vite que la règle" if offset > 0 else "moins vite"
             draw.text((20, 76), f"Choix de l'IA : {word}", font=f["bold"], fill=TEXT)
             draw.text((440, 70), f"{offset:+.0f} km/h", font=f["big"], fill=ORANGE)
-            self._bar(draw, 20, 106, 520, 18, offset, -30, 30, ORANGE, centered=True)
+            self._bar(draw, 20, 106, 520, 18, offset, -50, 50, ORANGE, centered=True)
             draw.text((20, 134), f"Vitesse {speed:.0f} km/h", font=f["bold"], fill=BLUE)
             draw.text((290, 134), f"Visée {target:.0f} km/h", font=f["bold"], fill=GREEN)
             self._bar(draw, 20, 160, 520, 18, speed, 0, MAX_KMH, BLUE)

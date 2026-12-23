@@ -8,6 +8,7 @@ Ce qui ne sert plus à faire conduire la voiture, gardé pour le rapport et pour
 | `modeles/model_v1.pth`, `loss_v1.png` | Premier modèle supervisé | Remplacé | 4 |
 | `modeles/model_v2.pth`, `loss_v2.png` | Deuxième modèle supervisé, avant les clips de forêt | Remplacé par `model.pth` | 6 |
 | `modeles/model_rl.pth` | Meilleur modèle du premier RL | Pas un progrès sur le modèle supervisé | 18 |
+| `modeles/model_rl_vitesse_plafond30.pth` | RL de vitesse limité à +30 km/h, vers la mise à jour 41 | Gardé pour comparer avec le plafond à +50 | 20 |
 | `premier_rl/train_rl.py`, `play_rl.py` | Premier RL : direction et frein appris ensemble | Échec, remplacé par `train_rl_vitesse.py` | 8 à 18 |
 | `premier_rl/RECAP_RL.txt` | Description technique de ce premier RL | Ne décrit pas le RL de vitesse | 8 à 18 |
 
