@@ -367,6 +367,83 @@ def test_far_turn():
         assert abs(rule.target - target) < 1e-6, (turn, rule.target)
 
 
+def test_two_settings_follow_the_road():
+    """Une décision par portion de route : coupée dès qu'un virage est annoncé, et gardée jusqu'à sa fin."""
+
+    class Road(FixedWorld):
+        def read(self):
+            self.reads += 1
+            return Reading(0.0, 0.8 if 60 <= self.reads < 90 else 0.0, 70.0, 1.0, 1.0, 20.0)
+
+    config = SpeedConfig(two_settings=True)
+    env = SpeedEnv(Road(), config)
+    obs = env.reset()
+    assert len(obs) == env.obs_size == OBS_SIZE + 3
+    targets, kinds, frames, read = [], [], [], 6
+    env.trace = lambda values: targets.append(values[1])
+    while len(targets) < 160:
+        turn = env.in_turn
+        assert obs[OBS_SIZE] == turn
+        obs, _, _, info = env.step(-0.5 if turn else 0.5)  # Virage : 15 de moins que la règle ; ligne droite : 15 de plus
+        assert info["turn"] == turn
+        kinds.append(info["turn"])
+        frames.append(info["frames"])
+    first = kinds.index(1)
+    assert kinds[first + 1] == 0 and sum(kinds) == 1  # Un seul choix pour tout le virage
+    assert 30 <= frames[first] <= config.turn_frames
+    assert max(targets) == 95 and min(targets) == 45  # 80 + 15 en ligne droite, 60 - 15 en virage
+    starts = np.flatnonzero(np.array(targets) < 60)
+    assert sum(frames[:first]) <= starts[0] + 2  # Le nouveau choix s'applique dès que le virage est annoncé
+
+
+def test_two_settings_policy():
+    """Chaque réglage a sa sortie : apprendre sur les virages ne change pas le hasard ni le choix en ligne droite."""
+    policy = SpeedPolicy(two_settings=True)
+    x = torch.randn(6, OBS_SIZE + 3)
+    x[:, OBS_SIZE] = torch.tensor([0, 1, 0, 1, 1, 0.0])
+    with torch.no_grad():
+        policy.actor[-1].bias[:] = torch.tensor([0.5, -0.5])
+        raw, log_prob, _ = policy.act(x)
+        assert torch.allclose(policy.act(x, True)[0][:, 0], torch.where(x[:, OBS_SIZE] > 0, -0.5, 0.5))
+    again, _, _ = policy.evaluate(x, raw)
+    assert torch.allclose(again, log_prob, atol=1e-5)
+    again[x[:, OBS_SIZE] > 0].sum().backward()
+    assert policy.actor[-1].bias.grad[0] == 0 and policy.log_std.grad[0] == 0 and policy.log_std.grad[1] != 0
+
+
+def test_replace_file_retries():
+    from unittest import mock
+
+    from rl import speed_trainer
+
+    with mock.patch.object(speed_trainer.os, "replace", side_effect=[PermissionError, PermissionError, None]) as replace:
+        speed_trainer.replace_file("a", "b")
+    assert replace.call_count == 3
+
+
+def test_gamma_per_decision():
+    from rl.ppo import RolloutBuffer
+
+    buffer = RolloutBuffer(3, (1,), 1, np.float32)
+    for reward in (1.0, 1.0, 1.0):
+        buffer.add(np.zeros(1), 0.0, 0.0, 0.0, reward, False)
+    buffer.compute_advantages(0.0, np.array([0.5, 0.25, 1.0]), 1.0)
+    assert np.allclose(buffer.returns, [1 + 0.5 * 1.25, 1.25, 1.0])
+
+
+def test_two_settings_training():
+    with tempfile.TemporaryDirectory() as folder:
+        config, policy = SpeedConfig(two_settings=True), SpeedPolicy(two_settings=True)
+        rows = train(SpeedEnv(ToyWorld(3), config), policy, speed_ppo_config(rollout_steps=64, critic_warmup_updates=1),
+                     run_dir=folder, n_updates=3, log=lambda *a: None, best_path=os.path.join(folder, "m.pth"))
+        assert len(rows) == 3 and rows[-1]["offset_turn"] != 0
+        saved = torch.load(os.path.join(folder, "m.pth"), weights_only=False)
+        from rl.speed_env import load_speed_config
+
+        assert load_speed_config(saved["speed_config"]).two_settings
+        SpeedPolicy(two_settings=True).load_state_dict(saved["policy"])
+
+
 IMAGE = "settings/capture_capot_2026-12-19_1280x720.png"
 
 if __name__ == "__main__":

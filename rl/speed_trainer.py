@@ -21,17 +21,17 @@ from matplotlib.figure import Figure
 from .config import FRAME_TIME, RUNS_DIR, PPOConfig
 from .env import RespawnError
 from .ppo import PPO, RolloutBuffer
-from .speed_env import OBS_SIZE, POINT_FRAMES
+from .speed_env import POINT_FRAMES, SpeedConfig
 from .trainer import BestModelTracker, NoControl, covered_by, safe_reset, unblock
 
 REWARD_SCALE = 0.1  # Le critique apprend mieux des valeurs proches de 1
 
 LOG_FIELDS = ["update", "minutes", "score", "score_average", "kmh", "exits", "exits_per_10min", "shocks", "shocks_per_10min",
               "penalty", "respawns", "target",
-              "offset_mean", "offset_std", "brake", "std", "lag", "kl", "value_loss", "explained_variance",
+              "offset_mean", "offset_std", "offset_straight", "offset_turn", "brake", "std", "lag", "kl", "value_loss", "explained_variance",
               "actor_trained"]
 DECISION_FIELDS = ["update", "kmh", "target", "offset", "mean_offset", "steering", "ahead", "road_left", "road_right",
-                   "brake", "exits", "shocks", "shock_loss", "penalty", "reason"]
+                   "brake", "exits", "shocks", "shock_loss", "penalty", "reason", "turn", "frames"]
 
 
 def speed_ppo_config(**changes):
@@ -108,9 +108,9 @@ class LoopGuard:
     def __init__(self, config):
         self.config, self.length, self.short, self.stuck = config, 0, 0, 0
 
-    def step(self, reason):
+    def step(self, reason, frames=None):
         """À appeler à chaque décision. Retourne True s'il faut débloquer la voiture."""
-        self.length += 1
+        self.length += (frames or self.config.decision_frames) / self.config.decision_frames
         if not reason:
             return False
         self.short = self.short + 1 if self.length < self.config.loop_short_steps else 0
@@ -153,7 +153,7 @@ def drive(env, choose, decisions, control, log, obs=None, guard=None):
             yield None
             continue
         done += 1
-        if guard.step(info["reason"]):
+        if guard.step(info["reason"], info["frames"]):
             unblock(env, env.monitor, log, "La voiture semble coincée.")
         if terminated:
             next_obs = restart(env, control, log)
@@ -161,16 +161,34 @@ def drive(env, choose, decisions, control, log, obs=None, guard=None):
         obs = next_obs
 
 
+def replace_file(source, target, attempts=20):
+    """os.replace, en réessayant 2 s : Windows (antivirus, indexation) bloque parfois le fichier un court instant."""
+    for attempt in range(attempts):
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.1)
+
+
 def summarize(infos):
     """Bilan d'une liste d'infos de décisions : vitesse moyenne, sorties..."""
     minutes = sum(i["frames"] for i in infos) * FRAME_TIME / 60
     exits, shocks = sum(i["exits"] for i in infos), sum(i["shocks"] for i in infos)
     offsets = np.array([i["offset"] for i in infos])
-    return {"minutes": minutes, "kmh": float(np.mean([i["kmh"] for i in infos])), "exits": exits,
+    turns, frames = np.array([i["turn"] for i in infos], bool), [i["frames"] for i in infos]
+
+    def mean(name):  # Une décision longue compte plus qu'une courte
+        return float(np.average([i[name] for i in infos], weights=frames))
+
+    return {"minutes": minutes, "kmh": mean("kmh"), "exits": exits,
             "exits_per_10min": 10 * exits / minutes, "shocks": shocks, "shocks_per_10min": 10 * shocks / minutes,
             "penalty": sum(i["penalty"] for i in infos), "respawns": sum(bool(i["reason"]) for i in infos),
-            "target": float(np.mean([i["target"] for i in infos])), "offset_mean": float(offsets.mean()),
-            "offset_std": float(offsets.std()), "brake": float(np.mean([i["brake"] for i in infos]))}
+            "target": mean("target"), "offset_mean": mean("offset"),
+            "offset_straight": float(offsets[~turns].mean()) if (~turns).any() else 0.0,
+            "offset_turn": float(offsets[turns].mean()) if turns.any() else 0.0,
+            "offset_std": float(offsets.std()), "brake": mean("brake")}
 
 
 def save_plot(rows, path):
@@ -238,7 +256,7 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                 phase = "l'IA apprend" if update >= config.critic_warmup_updates else "échauffement"
                 env.monitor.start_update()
                 env.monitor.status = f"Mise à jour {update + 1}/{n_updates} ({phase})"
-            buffer, infos, decisions = RolloutBuffer(config.rollout_steps, (OBS_SIZE,), 1, np.float32), [], []
+            buffer, infos, decisions = RolloutBuffer(config.rollout_steps, (env.obs_size,), 1, np.float32), [], []
             lag = env.lag_count
             while not buffer.is_full():
                 for item in drive(env, choose, buffer.capacity - buffer.size, control, log, obs, guard):
@@ -254,21 +272,24 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                     buffer.add(seen, raw, log_prob, value, reward * REWARD_SCALE, False)
                     infos.append(info)
                     decisions.append({"update": update + 1, "mean_offset": round(mean * env.config.offset_scale, 1),
-                                      "reason": info["reason"], "exits": info["exits"], "shocks": info["shocks"],
+                                      "reason": info["reason"], "turn": info["turn"], "frames": info["frames"], "exits": info["exits"], "shocks": info["shocks"],
                                       **{k: round(info[k], 2) for k in ("kmh", "target", "offset", "brake", "steering", "shock_loss",
                                                                         "penalty", "ahead", "road_left", "road_right")}})
 
             update += 1
             with torch.no_grad():
                 last_value = policy.value(torch.from_numpy(obs).unsqueeze(0)).item()
-            buffer.compute_advantages(last_value, config.gamma, config.gae_lambda)
+            # gamma vaut pour une décision de `decision_frames` images : une portion plus longue compte pour plus de temps
+            frames = np.array([i["frames"] for i in infos])
+            buffer.compute_advantages(last_value, config.gamma ** (frames / SpeedConfig.decision_frames)
+                                      if env.config.two_settings else config.gamma, config.gae_lambda)
             trained = update > config.critic_warmup_updates
             stats = ppo.update(buffer, trained)
 
-            score = float(buffer.rewards.mean()) / REWARD_SCALE * POINT_FRAMES / env.config.decision_frames
+            score = float(buffer.rewards.sum()) / REWARD_SCALE * POINT_FRAMES / frames.sum()
             verdict = tracker.update(score) if trained else ""
             row = {"update": update, "score": score, "score_average": tracker.average, **summarize(infos),
-                   "std": policy.std.item() * env.config.offset_scale, "lag": env.lag_count - lag, "kl": stats["kl"],
+                   "std": policy.std.mean().item() * env.config.offset_scale, "lag": env.lag_count - lag, "kl": stats["kl"],
                    "value_loss": stats["value_loss"], "explained_variance": stats["explained_variance"],
                    "actor_trained": int(trained)}
             rows.append(row)
@@ -285,15 +306,18 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                         "update": update, "best": tracker.best, "recent": list(tracker.recent), "rows": rows,
                         "optimizer": {"actor": ppo.actor_optimizer.state_dict(),
                                       "critic": ppo.critic_optimizer.state_dict()}}, latest + ".tmp")
-            os.replace(latest + ".tmp", latest)  # Jamais de sauvegarde à moitié écrite
+            replace_file(latest + ".tmp", latest)  # Jamais de sauvegarde à moitié écrite
             if update % 10 == 0:
                 save_model(policy, os.path.join(run_dir, f"policy_{update:04d}.pth"), env.config)
                 if plot is None or not plot.is_alive():  # Dans un fil séparé : la voiture roule pendant ce temps
                     plot = threading.Thread(target=save_plot, args=(list(rows), os.path.join(run_dir, "progress.png")))
                     plot.start()
+            setting = f"{row['offset_mean']:+5.1f}"
+            if env.config.two_settings:
+                setting = f"droite {row['offset_straight']:+5.1f}, virage {row['offset_turn']:+5.1f}"
             log(f"Maj {update:4d}/{n_updates} | score {score:6.3f} (moyenne {tracker.average:.3f}) | "
                 f"{row['kmh']:3.0f} km/h | chocs {row['shocks']} | sorties {row['exits']} | respawns {row['respawns']} | "
-                f"écart {row['offset_mean']:+5.1f} km/h | retards {row['lag']}"
+                f"écart {setting} km/h | retards {row['lag']}"
                 f"{'' if trained else ' | échauffement du critique'}{' | ' + verdict if verdict else ''}")
     except (Stopped, KeyboardInterrupt):
         log("\nArrêt demandé.")

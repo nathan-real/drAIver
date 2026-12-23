@@ -33,7 +33,7 @@ def main():
     parser.add_argument("--model", default=BEST_MODEL)
     parser.add_argument("--rule", action="store_true", help="La règle seule, pour comparer")
     parser.add_argument("--plus", type=float, default=0, help="Avec --rule : km/h ajoutés partout à la vitesse visée")
-    parser.add_argument("--volant", default=STEERING_MODEL, help="Modèle de direction")
+    parser.add_argument("--volant", help=f"Modèle de direction (défaut : {STEERING_MODEL}, ou celui avec lequel l'IA a appris)")
     parser.add_argument("--gain", type=float, default=1, help="Multiplie le volant : 1.25 = tourne 25 %% plus fort")
     parser.add_argument("--loin", action="store_true",
                         help="Avec --rule : ralentir jusqu'à 1,5 s avant un virage serré (model_virage_loin.pth)")
@@ -46,23 +46,26 @@ def main():
         parser.error("--plus va avec --rule")
     if args.loin and not args.rule:
         parser.error("--loin va avec --rule : le RL n'a pas appris avec cette annonce")
-    if not os.path.exists(args.volant):
+    if args.volant and not os.path.exists(args.volant):
         parser.error(f"{args.volant} n'existe pas")
 
-    policy, config = SpeedPolicy(), SpeedConfig()
+    policy, config = None, SpeedConfig(steering_model=args.volant or STEERING_MODEL,
+                                       far_model=virage_loin.MODEL_PATH if args.loin else "")
     if not args.rule:
         if not os.path.exists(args.model):
             raise SystemExit(f"{args.model} n'existe pas encore : lancez d'abord train_rl_vitesse.py.")
         saved = torch.load(args.model, map_location="cpu", weights_only=False)
-        policy.load_state_dict(saved["policy"])
         config = load_speed_config(saved["speed_config"])
+        config.steering_model = args.volant or config.steering_model  # Par défaut, le volant de son entraînement
+        policy = SpeedPolicy(two_settings=config.two_settings)
+        policy.load_state_dict(saved["policy"])
 
     def choose(obs):
         return (args.plus / config.offset_scale if args.rule else policy.act(torch.from_numpy(obs).unsqueeze(0), True)[0].item()), None
 
     name = "règle seule" + (f" {args.plus:+.0f} km/h" if args.plus else "") if args.rule else args.model
-    if args.volant != STEERING_MODEL:
-        name += f", volant {args.volant}"
+    if config.steering_model != STEERING_MODEL:
+        name += f", volant {config.steering_model}"
     if args.gain != 1:
         name += f", gain {args.gain:g}"
     if args.loin:
@@ -83,9 +86,9 @@ def main():
 
             monitor = SpeedDashboard()
             monitor.status = f"Conduite : {name}"
-        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=args.volant,
+        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=config.steering_model,
                                    steering_gain=args.gain,
-                                   far_model=virage_loin.MODEL_PATH if args.loin else None), F9Control()
+                                   far_model=config.far_model), F9Control()
         countdown()
 
     print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")

@@ -9,6 +9,10 @@ Récompense d'une décision = distance parcourue sur la route (1 point = 100 km/
 moins `exit_penalty` à chaque sortie de route longue ou voiture bloquée, moins 15 à 40 à chaque choc contre une
 barrière, selon la vitesse perdue (rl/speed_shock.py). Mordre brièvement dans l'herbe ne coûte rien.
 
+Avec `two_settings` (RL à deux réglages), une décision dure une PORTION de route : une ligne droite ou un virage entier.
+L'IA garde un écart pour les lignes droites et un autre pour les virages. Un choc dans un virage se rattache ainsi à une
+seule vitesse d'essai, au lieu d'un hasard retiré chaque seconde.
+
 SpeedEnv ne connaît pas le jeu : il reçoit un « monde » (GameWorld dans rl/speed_game.py, ou ToyWorld dans
 rl/speed_sim.py) qui offre read(), send(), neutral(), respawn(), clock() et sleep().
 """
@@ -29,6 +33,7 @@ N_FEATURES = 100  # Description de la route : 50 valeurs internes de model.pth +
 HISTORY_LAGS = (0, 4, 8, 15)  # Images passées vues par l'IA : maintenant, ~0,25 s, ~0,5 s et 1 s avant
 N_SCALARS = 4 * len(HISTORY_LAGS) + 3
 OBS_SIZE = N_SCALARS + N_FEATURES
+N_EXTRA = 3  # Deux réglages : est-on en virage (0 ou 1), écart en ligne droite, écart en virage
 POINT_FRAMES = 8  # 1 point = 100 km/h pendant 8 images (~0,5 s), quelle que soit la durée des décisions
 
 
@@ -44,6 +49,18 @@ class SpeedConfig:
     min_target: float = 40.0
     max_target: float = 140.0
     decision_frames: int = 16  # ~1,07 s ; 8 lors de la première longue session : la voiture n'avait pas le temps de réagir
+
+    # RL à deux réglages. La règle donne la force du virage, de 0 (vitesse de ligne droite) à 1 (vitesse de virage serré)
+    two_settings: bool = False
+    turn_enter: float = 0.5  # Force à partir de laquelle un virage commence, et sous laquelle il finit
+    turn_leave: float = 0.25
+    straight_frames: int = 30  # ~2 s au plus par décision en ligne droite, ~4 s en virage
+    turn_frames: int = 60
+    min_frames: int = 8  # Un virage dure au moins ~0,5 s : une annonce qui clignote ne coupe pas la décision
+
+    # Modèles supervisés utilisés, enregistrés avec l'IA : elle doit conduire avec ceux de son entraînement
+    steering_model: str = "model.pth"
+    far_model: str = ""  # model_virage_loin.pth : annonce jusqu'à 1,5 s
 
     # Coût d'une sortie, en points (1 = 100 km/h pendant ~0,5 s). À 30, rouler 10 km/h plus vite ne vaut le coup que si cela
     # provoque moins d'une sortie toutes les ~2,5 min
@@ -106,6 +123,7 @@ class SpeedEnv:
         self.road_speed = RoadSpeed()
         self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.offset = 0.0
+        self.offsets, self.in_turn = [0.0, 0.0], False  # Écarts gardés : ligne droite, virage
         self.lag_count = 0
         self.on_frame = None  # Fonction appelée à chaque image : lecture du clavier, journal
         self.trace = None  # Fonction qui reçoit les mesures de chaque image (journal détaillé de play_rl_vitesse.py)
@@ -142,6 +160,9 @@ class SpeedEnv:
         """Attend l'image suivante, la mesure et choisit les pédales avec l'écart actuel."""
         self._wait_tick()
         r = self.world.read()
+        if self.config.two_settings:  # Passage progressif d'un écart à l'autre, comme la vitesse de la règle
+            straight, turn = self.offsets
+            self.offset = straight + self._turn_strength() * (turn - straight)
         # Vitesse brute, sans les hausses impossibles : pour les chocs et le journal. Vitesse fiable : pour conduire
         if r.kmh is None or self.raw_speed is None:
             self.raw_speed = r.kmh
@@ -159,11 +180,19 @@ class SpeedEnv:
             self.on_frame()
         return r, speed, gas, brake
 
+    def _turn_strength(self):
+        return (self.rule.straight - self.rule.base) / (self.rule.straight - self.rule.turn)
+
+    @property
+    def obs_size(self):
+        return OBS_SIZE + N_EXTRA * self.config.two_settings
+
     def observation(self):
         frames = [self.history[max(-1 - lag, -len(self.history))] for lag in HISTORY_LAGS]
         scalars = [v for frame in frames for v in frame]
         scalars += [self.offset / self.config.offset_scale, self.last.road_left, self.last.road_right]
-        return np.concatenate([np.asarray(scalars, np.float32), self.last.features]).astype(np.float32)
+        extra = [self.in_turn, *(o / self.config.offset_scale for o in self.offsets)] if self.config.two_settings else []
+        return np.concatenate([np.asarray(scalars, np.float32), self.last.features, extra]).astype(np.float32)
 
     # ----- Interface -----
 
@@ -192,6 +221,7 @@ class SpeedEnv:
         self.road_speed.reset()
         self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.offset = 0.0
+        self.offsets, self.in_turn = [0.0, 0.0], False
         self.history.clear()
         self.frames_since_respawn = 0
         self.one_off = self.both_off = self.still = 0
@@ -224,10 +254,14 @@ class SpeedEnv:
         """action : écart voulu (1 = offset_scale km/h). Retourne (observation, récompense, terminé, info)."""
         cfg = self.config
         self.offset = float(np.clip(action * cfg.offset_scale, cfg.min_offset, cfg.max_offset))
+        chosen, turn, frames = self.offset, self.in_turn, cfg.decision_frames
+        if cfg.two_settings:
+            self.offsets[turn] = chosen
+            frames = cfg.turn_frames if turn else cfg.straight_frames
         progress, speeds, targets, brakes = 0.0, [], [], []
         exits, shocks, shock_loss, penalty, reason = 0, 0, 0.0, 0.0, ""
 
-        for _ in range(cfg.decision_frames):
+        for frame in range(1, frames + 1):
             r, speed, gas, brake = self._frame()
             self.frames_since_respawn += 1
             new_exits, lost_points = 0, 0.0
@@ -287,11 +321,17 @@ class SpeedEnv:
                                    points / POINT_FRAMES, lost_points, new_exits, reason, lost)
             if reason:
                 break
+            if cfg.two_settings:
+                strength = self._turn_strength()
+                self.in_turn = bool(strength > cfg.turn_leave if turn else strength >= cfg.turn_enter)
+                if self.in_turn != turn and (not turn or frame >= cfg.min_frames):
+                    break  # Nouvelle portion de route : l'IA choisit de nouveau
+                self.in_turn = turn
 
         reward = progress / POINT_FRAMES - penalty
         info = {"reason": reason, "exits": exits, "shocks": shocks, "shock_loss": shock_loss, "penalty": penalty,
                 "kmh": float(np.mean(speeds)), "target": float(np.mean(targets)),
-                "brake": float(np.mean(brakes)), "offset": self.offset, "progress": progress / POINT_FRAMES,
+                "brake": float(np.mean(brakes)), "offset": chosen, "turn": int(turn), "progress": progress / POINT_FRAMES,
                 "frames": len(speeds), "steering": r.steering, "ahead": r.ahead, "road_left": r.road_left,
                 "road_right": r.road_right}
         return self.observation(), reward, bool(reason), info

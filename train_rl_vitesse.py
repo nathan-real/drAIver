@@ -1,7 +1,9 @@
 """RL de vitesse : l'IA apprend à quelle vitesse prendre chaque portion de route. model.pth garde le volant.
 
 Départ : la règle de --target-speed (80 / 60 km/h, aucune sortie). L'IA apprend à s'en écarter pour rouler plus vite
-sans sortir. Détails dans rl/speed_env.py.
+sans sortir. Option --deux-reglages : un écart pour les lignes droites, un pour les virages, gardé pendant toute la
+portion (moins bon en simulation : HISTORIQUE, étape 25).
+Détails dans rl/speed_env.py.
 
   uv run python lancer_jeu.py
   uv run python train_rl_vitesse.py                                          # nouvelle session
@@ -17,11 +19,13 @@ import time
 
 import torch
 
+import virage_loin
 from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
 from rl.speed_policy import SpeedPolicy
 from rl.speed_trainer import speed_ppo_config, train
 
 BEST_MODEL = "model_rl_vitesse.pth"
+STEERING = "model_rapide.pth"  # Volant entraîné avec les clips rapides (HISTORIQUE, étape 24)
 
 
 def countdown():
@@ -39,13 +43,16 @@ def main():
     parser.add_argument("--max-offset", type=float, help="Écart maximal avec la règle, en km/h (défaut : 50, ou celui "
                         "de la session reprise)")
     parser.add_argument("--output", default=None, help=f"Meilleur modèle (défaut : {BEST_MODEL}, rien avec --sim)")
+    parser.add_argument("--deux-reglages", action="store_true",
+                        help="Un écart par portion de route (moins bon en simulation)")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
-    checkpoint, config = None, SpeedConfig()
+    checkpoint = None
+    config = SpeedConfig(two_settings=args.deux_reglages, steering_model=STEERING, far_model=virage_loin.MODEL_PATH)
     if args.resume:
         checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
         if checkpoint.get("kind") != "vitesse":
@@ -74,12 +81,13 @@ def main():
             from rl.speed_dashboard import SpeedDashboard
 
             monitor = SpeedDashboard()  # Avant le clic sur le jeu : sa création peut prendre la main
-        world = GameWorld("cuda" if torch.cuda.is_available() else "cpu")
+        world = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=config.steering_model,
+                          far_model=config.far_model)
         control, output = F9Control(), args.output or BEST_MODEL
         countdown()
     env = SpeedEnv(world, config)
     env.monitor = monitor
-    train(env, SpeedPolicy(), speed_ppo_config(), best_path=output, n_updates=args.updates,
+    train(env, SpeedPolicy(two_settings=config.two_settings), speed_ppo_config(), best_path=output, n_updates=args.updates,
           control=control, checkpoint=checkpoint)
     if monitor is not None:
         monitor.close()

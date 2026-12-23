@@ -46,13 +46,16 @@ class RolloutBuffer:
         """GAE : avantage de chaque action, mélange de récompenses réelles et de valeurs prédites.
 
         `last_value` : valeur de la situation qui suit la dernière image (pour prolonger la
-        collecte au-delà de sa fin). Aucune propagation à travers une fin d'épisode."""
+        collecte au-delà de sa fin). Aucune propagation à travers une fin d'épisode.
+        `gamma` : un nombre, ou un par décision si elles n'ont pas la même durée."""
         n = self.size
+        gammas = np.broadcast_to(gamma, n)
         advantages = np.zeros(n, np.float32)
         running = 0.0
         for t in reversed(range(n)):
             next_value = last_value if t == n - 1 else self.values[t + 1]
             not_done = 1.0 - self.dones[t]
+            gamma = gammas[t]
             delta = self.rewards[t] + gamma * next_value * not_done - self.values[t]
             running = delta + gamma * lam * not_done * running
             advantages[t] = running

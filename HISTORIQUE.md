@@ -60,6 +60,7 @@ Objectifs par priorité :
 | 22 | 23/12/2026 | Bilan de la longue session de RL de vitesse | 68 → 96 km/h pendant l'entraînement, mais deux fois plus de sorties ; l'IA relève la vitesse presque partout pareil. Chrono : ~4 min 30, mais 9 sorties |
 | 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (7 F9 sur 8 dans le jeu) ; en simulation, bien moins de chocs à vitesse proche. Entraînement à relancer |
 | 24 | 23/12/2026 | Apprendre de la conduite rapide de Nathan | Session de RL arrêtée à la mise à jour 74 (~90 km/h, mais score plafonné et même écart partout) ; `recorder.py rapide` enregistre images, manette et vitesse |
+| 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
 
 ---
 
@@ -1054,6 +1055,32 @@ Gain réel mais modeste : 3 km/h de moins 0,5 s avant le virage, pour 1 km/h de 
 
 ---
 
+### Étape 25 : voir les virages plus loin, et RL à deux réglages
+
+**Date :** 23/12/2026 · **Auteur :** Nathan et Claude
+
+**Ce qui a été fait :**
+- Chrono de Nathan avec la nouvelle annonce (`--loin`), règle +25, volant `model_rapide.pth`.
+- RL à deux réglages (`--deux-reglages`) : un écart pour les lignes droites, un pour les virages, gardé pendant toute la portion. Essayé seulement en simulation.
+- La sauvegarde de session réessaie pendant 2 s si Windows bloque le fichier : un essai simulé avait planté pour ça.
+
+**Pourquoi :** l'IA relevait la vitesse partout pareil. On espérait qu'un choix gardé pendant tout le virage lui montre mieux l'effet de sa vitesse.
+
+**Résultat du chrono (6,5 km, `6a461b66`) :** 4 min 28 et **7 chocs** (F9), contre 4 min 28 et 8 chocs sans `--loin`. La vitesse à l'entrée des virages n'a presque pas changé : 88,5 km/h contre 89,9 (44 et 45 entrées, volant à 0,5). Pas de vrai progrès.
+
+**Résultat en simulation (IA sans hasard, 40 min simulées par mesure) :**
+
+| Version | Annonce du virage | Score selon la graine | Chocs par 10 min |
+|---|---|---|---|
+| Un réglage | 0,6 s | 0,76 / 0,75 | 0 / 1 |
+| Deux réglages | 0,6 s | 0,70 / 0,67 / 0,68 | 1,7 / 2,2 / 2,2 |
+| Un réglage | 1,5 s | 0,78 / 0,47 / 0,77 | 0,2 / 7,2 / 1 |
+| Deux réglages | 1,5 s | 0,64 / 0,64 / 0,71 | 5 / 4,5 / 3,7 |
+
+L'IA à deux réglages n'a **pas appris à ralentir en virage** : son écart y est de +14 à +24 km/h, souvent plus qu'en ligne droite. Explication probable, non prouvée : un choix gardé environ 2 s l'empêche de s'adapter quand elle voit que le virage est difficile. Les deux versions n'ont pas eu exactement la même durée d'entraînement (182 à 300 min simulées), et ce monde simulé n'est pas Slow Roads.
+
+**Décision / suite :** pas de nuit d'entraînement avec cette version. Elle reste en option, et un seul réglage redevient la version par défaut. Prochaine piste à discuter : mieux freiner avant les virages, puisque l'annonce lointaine n'a pas fait baisser la vitesse d'entrée.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1063,8 +1090,8 @@ Gain réel mais modeste : 3 km/h de moins 0,5 s avant le virage, pour 1 km/h de 
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. clips rapides de Nathan (étape 24), puis nouveau volant et modèle de sa vitesse ;
-  2. RL avec deux réglages, ligne droite et virage, en partant de cette base ; puis autres cartes, météo et heures ;
+  1. faire vraiment baisser la vitesse à l'entrée des virages serrés (l'annonce lointaine seule ne suffit pas, étape 25) ;
+  2. ensuite seulement, relancer un RL de vitesse ; puis autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
