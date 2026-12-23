@@ -874,6 +874,13 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 
 **Décision / suite :** chronos sur 6,5 km : règle, RL plafond +30, RL plafond +50. L'IA finale (mise à jour 160) et les courbes sont gardées dans `archives/modeles/`.
 
+**Premier chrono sur `6a461b66`** (23/12, journal `rl_vitesse_20261223_120251.csv`, écart maximal observé +30, donc sans doute l'IA au plafond +30) :
+
+- Environ 4 min 30 en roulant (Nathan a compté 4 min 40), 86 km/h de moyenne, contre 5 min 41 pour la règle. Les 55 premières secondes ne comptent pas : voiture immobile, problème de manette.
+- **9 sorties signalées avec F9, seulement 2 détectées par le programme**, contre 0 pour la règle. Les 7 autres étaient brèves : la voiture revenait avant le seuil (1 s des deux côtés, 2 s d'un seul).
+- **Même défaut à l'entraînement :** entre les mises à jour 141 et 160, environ 150 passages avec au moins un côté hors route, dont 19 seulement punis. Leur fréquence double entre les mises à jour 1–10 et 141–160 (14 à 33 par 10 min). Une partie peut être fausse, car les zones regardent devant la voiture.
+- L'IA a donc appris que mordre brièvement dans l'herbe ne coûte presque rien. À corriger avant tout nouvel entraînement.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
