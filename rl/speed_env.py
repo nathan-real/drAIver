@@ -50,9 +50,8 @@ class SpeedConfig:
     exit_penalty: float = 30.0
 
     # Choc contre une barrière : 15 points pour `shock_min_loss` km/h perdus, 40 à partir de `shock_max_loss`.
-    # Seuil réglé sur les trajets des 22 et 23/12/2026 : 6 des 9 F9 retrouvés, une fausse alerte en 5 min 41 de règle
-    # seule (avant même de vérifier que la voiture était hors route).
-    shock_min_loss: float = 10.0
+    # Seuil vérifié dans le jeu le 23/12/2026 : 7 des 8 chocs signalés avec F9, une seule alerte en trop.
+    shock_min_loss: float = 12.0
     shock_max_loss: float = 50.0
     shock_min_penalty: float = 15.0  # 0 : chocs non punis (première longue session)
     shock_max_penalty: float = 40.0

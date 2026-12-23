@@ -58,7 +58,7 @@ Objectifs par priorité :
 | 20 | 22/12/2026 | RL de vitesse, volant bloqué | Codé ; bat la règle dans un petit monde simulé ; tourne dans le jeu, longue session à faire. **Temps à battre sur 6,5 km : règle 5 min 41, Nathan 3 min 20** |
 | 21 | 23/12/2026 | Rangement du dépôt | Anciens modèles et premier RL déplacés dans `archives/`, rien n'est supprimé |
 | 22 | 23/12/2026 | Bilan de la longue session de RL de vitesse | 68 → 96 km/h pendant l'entraînement, mais deux fois plus de sorties ; l'IA relève la vitesse presque partout pareil. Chrono : ~4 min 30, mais 9 sorties |
-| 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (6 F9 sur 9) ; en simulation, bien moins de chocs à vitesse proche. À vérifier dans le jeu |
+| 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (7 F9 sur 8 dans le jeu) ; en simulation, bien moins de chocs à vitesse proche. Entraînement à relancer |
 
 ---
 
@@ -913,7 +913,13 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 
 L'essentiel du progrès vient de la punition des chocs. En simulation, les choix de 1 s n'apportent pas de gain net ; ils sont gardés pour le vrai jeu, où la voiture réagit en ~0,8 s.
 
-**Décision / suite :** vérifier la détection dans le jeu (F9 à chaque choc), puis repartir de zéro : les anciennes sessions ne peuvent pas être reprises.
+**Vérification dans le jeu** (23/12, `6a461b66`, IA au plafond +30, journal `rl_vitesse_20261223_133805`) : 6,5 km en 4 min 32, 87 km/h, 8 chocs signalés avec F9, 3 sorties longues, aucun R.
+
+- Seuil de 10 km/h, choisi avant ce trajet : 7 des 8 F9 retrouvés, 3 alertes en trop. Sans la condition hors route : 5 en trop.
+- Seuil relevé à **12 km/h** : toujours 7 sur 8, une seule alerte en trop, pendant un fort freinage. Le choc manqué est léger.
+- Dans l'herbe, la vitesse estimée monte à tort (100 → 137 km/h) juste avant beaucoup de chocs. Le détecteur en tient compte.
+
+**Décision / suite :** repartir de zéro sur `210b05da` ; les anciennes sessions ne peuvent pas être reprises. Référence à battre pour la nouvelle IA : 4 min 32 et 8 chocs.
 
 ## Où en est le projet
 
@@ -924,7 +930,7 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. vérifier la détection des chocs dans le jeu, relancer le RL de zéro sur `210b05da`, puis chrono sur `6a461b66` ;
+  1. relancer le RL de zéro sur `210b05da`, puis chrono sur `6a461b66` ;
   2. améliorer la direction (DAgger : Nathan corrige l'IA, et ces corrections servent à réentraîner), puis autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).

@@ -70,7 +70,7 @@ def test_shock_detector():
     from rl.speed_shock import ShockDetector
 
     def shocks(speeds, off=(), brake=0.0):
-        detector = ShockDetector(10)
+        detector = ShockDetector(12)
         found = [detector.step(v, 0.2, brake, i in off) for i, v in enumerate(speeds)]
         return [x for x in found if x]
 
@@ -100,7 +100,7 @@ def test_shock_penalty():
     assert 15 < sum(r[3]["penalty"] for r in results) < 40
     assert min(r[1] for r in results) < -10
     env = SpeedEnv(FixedWorld())
-    assert env.shock_penalty(10) == 15 and env.shock_penalty(50) == env.shock_penalty(90) == 40
+    assert env.shock_penalty(12) == 15 and env.shock_penalty(50) == env.shock_penalty(90) == 40
     # Un choc qui finit en sortie ne coûte pas deux fois
     results = run(ShockWorld(True), 15)
     assert sum(r[3]["exits"] for r in results) == 1 and abs(sum(r[3]["penalty"] for r in results) - 30) < 1e-6
