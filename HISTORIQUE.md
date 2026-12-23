@@ -59,6 +59,7 @@ Objectifs par priorité :
 | 21 | 23/12/2026 | Rangement du dépôt | Anciens modèles et premier RL déplacés dans `archives/`, rien n'est supprimé |
 | 22 | 23/12/2026 | Bilan de la longue session de RL de vitesse | 68 → 96 km/h pendant l'entraînement, mais deux fois plus de sorties ; l'IA relève la vitesse presque partout pareil. Chrono : ~4 min 30, mais 9 sorties |
 | 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (7 F9 sur 8 dans le jeu) ; en simulation, bien moins de chocs à vitesse proche. Entraînement à relancer |
+| 24 | 23/12/2026 | Apprendre de la conduite rapide de Nathan | Session de RL arrêtée à la mise à jour 74 (~90 km/h, mais score plafonné et même écart partout) ; `recorder.py rapide` enregistre images, manette et vitesse |
 
 ---
 
@@ -933,6 +934,27 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 
 **Décision / suite :** repartir de zéro sur `210b05da` ; les anciennes sessions ne peuvent pas être reprises. Référence à battre pour la nouvelle IA : 4 min 32 et 8 chocs.
 
+### Étape 24 : apprendre de la conduite rapide de Nathan
+
+**Date :** 23/12/2026 · **Auteurs :** Nathan et Claude
+
+**Session `vitesse_20261223_143418`** (chocs punis, `210b05da`), arrêtée à la mise à jour 74 sur 80 : de 71 à environ 90 km/h. Le score plafonne dès la mise à jour 30 environ, puis baisse : 0,79 (31 à 40), 0,77 (41 à 52), 0,70 (53 à 74, avec 8,5 chocs comptés par 10 min contre 5,3). L'écart est presque le même en ligne droite (+25,8) et en virage serré (+24,8). Meilleure version gardée : mise à jour 41 (0,82 sur 5 mises à jour).
+
+**Pourquoi l'IA ne relie pas vitesse et virage** (mises à jour 21 à 52, accidents dans les 4 s environ après une décision, en virage serré) : 7,6 % quand le hasard demande moins vite, 8,0 % quand il demande plus vite. Le hasard change chaque seconde : un virage entier n'est presque jamais pris plus lentement. La vitesse réelle compte pourtant : environ 5 % entre 75 et 95 km/h, 8,6 % entre 95 et 105, 35 % au-delà (37 cas seulement).
+
+**Idées discutées :**
+- DAgger, écarté pour l'instant (Nathan) : reprendre la main une fois dehors n'apprend rien, et un choc est trop rapide pour réagir.
+- Clips rapides (Nathan) : les sessions de départ étaient calmes, le volant connaît mal la vitesse.
+- Apprendre la vitesse de Nathan à chaque endroit de la route, au lieu du moment où il freine (essai de l'étape 16, trop peu précis). Le RL partirait ensuite de cette vitesse.
+
+**Ce qui a été fait :** `recorder.py rapide` enregistre l'image, la manette et la vitesse estimée (`model_vitesse.pth`). Rond signale une erreur : `train.py` ignore 3 s avant et après. Ces clips pèseront 25 % des lots. Tests : `tests/test_recorder.py`.
+
+**Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
+
+**Suite :** clip d'essai, 25 min de conduite rapide hors de `6a461b66`, corriger la vitesse fausse dans l'herbe, réentraîner le volant et tester le modèle de vitesse sur des clips jamais vus, puis RL avec deux réglages (ligne droite et virage).
+
+---
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -942,8 +964,8 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. relancer le RL de zéro sur `210b05da`, puis chrono sur `6a461b66` ;
-  2. améliorer la direction (DAgger : Nathan corrige l'IA, et ces corrections servent à réentraîner), puis autres cartes, météo et heures ;
+  1. clips rapides de Nathan (étape 24), puis nouveau volant et modèle de sa vitesse ;
+  2. RL avec deux réglages, ligne droite et virage, en partant de cette base ; puis autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.

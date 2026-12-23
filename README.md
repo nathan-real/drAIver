@@ -150,16 +150,19 @@ Branchez une manette PS4, puis lancez :
 uv run python recorder.py foret
 ```
 
-La catégorie est `recuperation`, `foret` ou `pont` (sans argument, le programme la demande). Chacune a son dossier (`dataset/recovery`, `dataset/foret`, `dataset/pont`) et son poids dans l'entraînement.
+La catégorie est `recuperation`, `foret`, `pont` ou `rapide` (sans argument, le programme la demande). Chacune a son dossier (`dataset/recovery`, `dataset/foret`, `dataset/pont`, `dataset/rapide`) et son poids dans l'entraînement.
 
 | Action | Effet |
 |---|---|
 | **Carré** | Démarre un clip, avec 2 bips aigus |
 | **Carré** à nouveau | Arrête le clip, avec 1 long bip grave |
+| **Rond** (catégorie `rapide`) | Signale un choc ou une erreur : `train.py` ignore les 3 s avant et après |
 | Une fenêtre recouvre le jeu | Le clip s'arrête, avec 3 bips aigus rapides ; ce qui précède est gardé |
 | `Ctrl+C` | Quitte le programme |
 
 Seul ce qui se passe entre deux appuis sur carré est enregistré. Chaque clip est sauvegardé dans son propre dossier : `run_<date>_<heure>/`, dans celui de sa catégorie. Un clip raté se supprime simplement en effaçant son dossier.
+
+**Clips rapides :** conduite vers 90 à 120 km/h, propre, avec de vrais ralentissements avant les virages. La vitesse estimée par `model_vitesse.pth` est enregistrée avec chaque image (colonne `kmh`). Cachez le compteur du jeu (touche U) et n'utilisez pas la route de mesure `6a461b66`.
 
 Pour vérifier que la manette est bien lue :
 

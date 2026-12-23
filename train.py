@@ -25,6 +25,7 @@ CATEGORIES = {
     "recuperation": ("dataset/recovery/run_*", 0.25, 10),
     "foret": ("dataset/foret/run_*", 0.10, 5),
     "pont": ("dataset/pont/run_*", 0.05, 5),
+    "rapide": ("dataset/rapide/run_*", 0.25, 5),
 }
 DRIVING = "conduite"  # Nom de la conduite normale dans les affichages
 
@@ -34,6 +35,7 @@ PLOT_PATH = "loss.png"
 EPOCHS = 20
 BATCH_SIZE = 128
 LEARNING_RATE = 1e-3
+MISTAKE_BEFORE, MISTAKE_AFTER = 45, 45  # Images ignorées autour d'une erreur signalée (rond) : 3 s avant, 3 s après
 SMOOTHING_WINDOW = 5  # Nombre d'images de la moyenne glissante (impair)
 SEED = 42
 
@@ -46,19 +48,29 @@ def smooth(values):
     return np.convolve(padded, kernel, mode="valid")
 
 
+def keep_mask(rows):
+    # Clips rapides : on n'apprend pas des images autour d'une erreur signalée par le conducteur
+    keep = np.ones(len(rows), bool)
+    for i, row in enumerate(rows):
+        if row.get("erreur") == "1":
+            keep[max(0, i - MISTAKE_BEFORE) : i + MISTAKE_AFTER + 1] = False
+    return keep
+
+
 def load_run(run_dir):
     with open(os.path.join(run_dir, "driving_log.csv"), newline="") as csv_file:
         rows = list(csv.DictReader(csv_file))
 
+    keep = keep_mask(rows)
     images = []
-    for row in rows:
+    for row in (row for row, kept in zip(rows, keep) if kept):
         image_path = os.path.join(run_dir, row["image_path"].replace("\\", "/"))
         # Même traitement que dans main.py, puis passage au format (C, H, L) de PyTorch
         image = process_frame(cv2.imread(image_path))
         images.append(torch.from_numpy(image).permute(2, 0, 1))
 
     steering = smooth(np.array([float(row["steering"]) for row in rows]))
-    return images, steering
+    return images, steering[keep]
 
 
 def load_runs(runs):
