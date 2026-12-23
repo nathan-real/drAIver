@@ -1130,6 +1130,8 @@ En simulation (virage annoncé ~1,5 s avant, 40 min simulées par mesure, 60 mis
 
 Le RL va plus vite que la règle et tape moins : il apprend donc où accélérer, ce qu'un écart fixe ne peut pas faire. Dans ce monde simulé, la difficulté d'un virage est visible, ce qui n'est pas garanti dans le jeu.
 
+**Chrono avec le frein adouci (105 / 70, `6a461b66`) :** 5 min 02, 78 km/h, **0 choc** signalé (3 petites détections, 11 à 13 km/h perdus). La voiture ne descend plus que d'environ 1 km/h sous la vitesse visée (5 avant), et de plus de 10 km/h dans 6 % des freinages (15 % avant). C'est la base de la nuit de RL. La force du frein reste fixe : l'IA choisit seulement la vitesse visée.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1139,7 +1141,7 @@ Le RL va plus vite que la règle et tape moins : il apprend donc où accélérer
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. vérifier le frein adouci avec un chrono en 105 / 70 (étape 25 : 4 min 54 et 1 choc, ou 5 min 04 et 0 choc avec le frein à fond) ;
+  1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
   2. longue session de RL de vitesse à partir de cette base ; puis autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
