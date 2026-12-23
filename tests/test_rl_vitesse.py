@@ -47,7 +47,7 @@ def run(world, decisions):
 
 def test_reward_is_distance():
     results = run(FixedWorld(), 5)
-    assert abs(results[-1][1] - 0.8) < 1e-6 and not results[-1][2]
+    assert abs(results[-1][1] - 1.6) < 1e-6 and not results[-1][2]
     assert results[-1][0].shape == (OBS_SIZE,) and results[-1][0].dtype == np.float32
 
 
@@ -64,6 +64,55 @@ def test_short_bite_and_recovery():
     assert sum(r[3]["exits"] for r in short) == 0 and not short[-1][2]
     longer = run(FixedWorld(lambda i: (0.0, 1.0) if 60 <= i < 98 else (1.0, 1.0)), 20)
     assert sum(r[3]["exits"] for r in longer) == 1 and not longer[-1][2]
+
+
+def test_shock_detector():
+    from rl.speed_shock import ShockDetector
+
+    def shocks(speeds, off=(), brake=0.0):
+        detector = ShockDetector(10)
+        found = [detector.step(v, 0.2, brake, i in off) for i, v in enumerate(speeds)]
+        return [x for x in found if x]
+
+    hit, edge = [90] * 40 + [80, 65] + [60] * 40, range(38, 43)
+    assert len(shocks(hit, edge)) == 1 and 20 < shocks(hit, edge)[0] <= 30
+    assert not shocks(hit)  # Jamais hors route : pas une barrière
+    assert not shocks([90] * 40 + [88] * 40, edge)  # Herbe, sans perte de vitesse
+    assert not shocks([90] * 40 + [120] * 4 + [90] * 40, range(38, 60))  # Vitesse mal estimée dans l'herbe
+    assert not shocks([90] * 40 + [90 - 1.9 * i for i in range(20)], range(90), 0.9)  # Gros coup de frein
+
+
+class ShockWorld(FixedWorld):
+    """Choc : 80 -> 50 km/h, un côté dans l'herbe pendant 5 images. `then_off` : la voiture sort ensuite."""
+
+    def __init__(self, then_off=False):
+        super().__init__(lambda i: (0.0, 1.0) if 80 <= i < 85 else (0.0, 0.0) if then_off and i >= 85 else (1.0, 1.0))
+
+    def read(self):
+        r = super().read()
+        r.kmh = 80.0 if self.reads < 82 else 50.0
+        return r
+
+
+def test_shock_penalty():
+    results = run(ShockWorld(), 12)
+    assert sum(r[3]["shocks"] for r in results) == 1 and sum(r[3]["exits"] for r in results) == 0
+    assert 15 < sum(r[3]["penalty"] for r in results) < 40
+    assert min(r[1] for r in results) < -10
+    env = SpeedEnv(FixedWorld())
+    assert env.shock_penalty(10) == 15 and env.shock_penalty(50) == env.shock_penalty(90) == 40
+    # Un choc qui finit en sortie ne coûte pas deux fois
+    results = run(ShockWorld(True), 15)
+    assert sum(r[3]["exits"] for r in results) == 1 and abs(sum(r[3]["penalty"] for r in results) - 30) < 1e-6
+
+
+def test_old_models_keep_their_rules():
+    from rl.speed_env import load_speed_config
+
+    for ceiling in (30, 50):
+        path = f"archives/modeles/model_rl_vitesse_plafond{ceiling}.pth"
+        config = load_speed_config(torch.load(path, weights_only=False)["speed_config"])
+        assert config.max_offset == ceiling and config.decision_frames == 8 and config.shock_max_penalty == 0
 
 
 def test_no_points_off_road():
@@ -145,15 +194,15 @@ def test_dashboard_follows_the_drive():
     env.monitor = monitor = SpeedDashboard()
     monitor.status = "Mise à jour 1/160 (échauffement)"
     started = time.perf_counter()
-    list(drive(env, lambda obs: (0.5, None), 14, NoControl(), lambda *a: None))
-    duration = (time.perf_counter() - started) / (14 * 8)
+    list(drive(env, lambda obs: (0.5, None), 7, NoControl(), lambda *a: None))
+    duration = (time.perf_counter() - started) / (7 * 16)
     cv2_image = monitor.last_image.copy()
     unblock(env, monitor, lambda *a: None, "essai")
     monitor.close()
     print(f"  dessin : {1000 * duration:.0f} ms par image")
     assert monitor.exits == 1 and monitor.km > 0 and duration < 0.04
     assert monitor.lost == 30 and "sortie de route" in monitor.penalty_text
-    assert 0 < monitor.gained <= 14 * 0.8  # Même échelle que la récompense : 0,8 par décision à 80 km/h
+    assert 0 < monitor.gained <= 7 * 1.6  # Même échelle que la récompense : 1,6 par décision à 80 km/h
     if os.environ.get("SUIVI_PNG"):
         import cv2
 

@@ -57,7 +57,8 @@ Objectifs par priorité :
 | 19 | 22/12/2026 | Vitesse estimée à l'image, et vitesse visée selon le virage | **Aucune sortie en 5,6 min** avec `--target-speed` ; vitesse estimée à 3 km/h près |
 | 20 | 22/12/2026 | RL de vitesse, volant bloqué | Codé ; bat la règle dans un petit monde simulé ; tourne dans le jeu, longue session à faire. **Temps à battre sur 6,5 km : règle 5 min 41, Nathan 3 min 20** |
 | 21 | 23/12/2026 | Rangement du dépôt | Anciens modèles et premier RL déplacés dans `archives/`, rien n'est supprimé |
-| 22 | 23/12/2026 | Bilan de la longue session de RL de vitesse | 68 → 96 km/h pendant l'entraînement, mais deux fois plus de sorties ; l'IA relève la vitesse presque partout pareil. Chronos à faire |
+| 22 | 23/12/2026 | Bilan de la longue session de RL de vitesse | 68 → 96 km/h pendant l'entraînement, mais deux fois plus de sorties ; l'IA relève la vitesse presque partout pareil. Chrono : ~4 min 30, mais 9 sorties |
+| 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (6 F9 sur 9) ; en simulation, bien moins de chocs à vitesse proche. À vérifier dans le jeu |
 
 ---
 
@@ -881,16 +882,49 @@ Sans l'option, les coups de frein sont identiques à avant. Le seuil a été cho
 - **Même défaut à l'entraînement :** entre les mises à jour 141 et 160, environ 150 passages avec au moins un côté hors route, dont 19 seulement punis. Leur fréquence double entre les mises à jour 1–10 et 141–160 (14 à 33 par 10 min). Une partie peut être fausse, car les zones regardent devant la voiture.
 - L'IA a donc appris que mordre brièvement dans l'herbe ne coûte presque rien. À corriger avant tout nouvel entraînement.
 
+### Étape 23 : punir les chocs contre les barrières
+
+**Date :** 23/12/2026 · **Auteur :** Nathan et son groupe, avec Claude Code
+
+**Constat du groupe :** 8 des 9 sorties du chrono étaient des chocs contre une barrière. La barrière renvoie la voiture sur la route, donc la sortie est trop brève pour être comptée. Mordre dans l'herbe sans perdre de vitesse n'est pas un problème, c'est même utile pour gagner du temps.
+
+**Ce qui a été fait :**
+
+- **Détection des chocs** (`rl/speed_shock.py`, idée du groupe) : plus de 10 km/h perdus en ~0,5 s **en plus de ce que le frein explique**, avec un côté hors route dans la dernière seconde (idée de Nathan).
+- **Punition selon la vitesse perdue :** de −15 à −40. Sortie longue ou blocage : −30. Herbe brièvement : 0. Un choc suivi d'une sortie n'est pas payé deux fois.
+- **Choix tenus ~1 s** au lieu de 0,5 s. `gamma` passe de 0,9 à 0,81 pour garder le même horizon d'environ 5 s.
+- Mesures détaillées, une ligne par image, dans les journaux de `play_rl_vitesse.py`.
+
+**Idées du groupe écartées, et pourquoi :**
+
+- Récompenser la durée des accélérations : on paierait le moyen et non le but, et une récompense exponentielle écraserait les punitions.
+- Récompenser un freinage avant un gros virage : l'IA pourrait freiner pour rien et toucher le bonus. Le RL relie déjà un choc aux décisions des secondes d'avant.
+
+**Résultat, détection sur les trajets réels** (sans la condition hors route, absente de ces journaux) : 6 des 9 F9 retrouvés, aucune alerte en trop sur ce chrono, une seule pendant les 5 min 41 de la règle. Seuil réglé sur ces mêmes trajets : à vérifier sur un nouveau. Dans les données d'entraînement, la condition hors route retire environ un tiers des alertes au début (mises à jour 1 à 41). Seule, elle ne suffit pas : en virage serré, les zones voient souvent de l'herbe pendant un freinage normal.
+
+**Résultat, en simulation** (3 essais par version, même durée de conduite, barrières ajoutées au petit monde) :
+
+| Version | Vitesse | Vrais chocs par 10 min |
+|---|---|---|
+| Règle seule | 68 km/h | 0 |
+| Anciennes règles | 83 à 84 km/h | 9 à 19 |
+| Chocs punis, choix de 0,5 s | 79 à 83 km/h | 1 à 3 |
+| Chocs punis, choix de 1 s (retenu) | 78 à 79 km/h | 0,2 à 3 |
+
+L'essentiel du progrès vient de la punition des chocs. En simulation, les choix de 1 s n'apportent pas de gain net ; ils sont gardés pour le vrai jeu, où la voiture réagit en ~0,8 s.
+
+**Décision / suite :** vérifier la détection dans le jeu (F9 à chaque choc), puis repartir de zéro : les anciennes sessions ne peuvent pas être reprises.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
-- **En cours :** RL de vitesse, volant bloqué (étape 20), longue session faite (étape 22), chronos à faire. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** RL de vitesse, volant bloqué (étape 20), première longue session rapide mais pleine de chocs (étape 22) ; chocs maintenant punis (étape 23), nouvelle session à lancer. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. chronos sur 6,5 km (`6a461b66`) : RL plafond +30, RL plafond +50, règle, Nathan ; puis apprendre au RL où ralentir ;
+  1. vérifier la détection des chocs dans le jeu, relancer le RL de zéro sur `210b05da`, puis chrono sur `6a461b66` ;
   2. améliorer la direction (DAgger : Nathan corrige l'IA, et ces corrections servent à réentraîner), puis autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).

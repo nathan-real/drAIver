@@ -23,7 +23,8 @@ class ToyWorld:
         self.kmh = 0.0
         self.controls = (0.0, 0.0, 0.0)
         self.off_until = -1.0
-        self.respawns = 0
+        self.respawns = self.hits = self.leaves = 0  # Vrais chocs et vraies sorties, pour vérifier l'IA
+        self.edge_until = -1.0  # Roues dans l'herbe ou contre la barrière, sans quitter la route
         self.segments = []  # (début, fin, braquage signé, vitesse maximale)
         self._extend()
 
@@ -75,7 +76,15 @@ class ToyWorld:
         self._extend()
         excess = self.kmh - self._segment(self.distance)[3]
         if excess > 0 and self.time >= self.off_until and self.rng.random() < 0.02 * excess * FRAME_TIME * 5:
-            self.off_until = self.time + (3.0 if self.rng.random() < 0.5 else 6.0)  # Revient seule, ou pas
+            if self.rng.random() < 0.7:  # Barrière : grosse perte de vitesse, la voiture reste sur la route
+                self.hits += 1
+                self.kmh -= min(self.kmh, self.rng.uniform(18, 50))
+                self.edge_until = self.time + 0.4
+            else:
+                self.leaves += 1
+                self.off_until = self.time + (3.0 if self.rng.random() < 0.5 else 6.0)  # Revient seule, ou pas
+        elif self._segment(self.distance)[2] and self.rng.random() < 0.01:  # Mord dans l'herbe, sans conséquence
+            self.edge_until = max(self.edge_until, self.time + 0.4)
 
     def read(self):
         here = self._segment(self.distance)
@@ -88,5 +97,6 @@ class ToyWorld:
             features[10:20] += 1.5
         noise = self.rng.normal(0, 0.03, 2)
         road = 0.0 if self.time < self.off_until else 1.0
-        return Reading(here[2] + noise[0], coming[2] + noise[1], max(0.0, self.kmh + self.rng.normal(0, 3)), road, road,
+        left = 0.0 if self.time < self.edge_until else road
+        return Reading(here[2] + noise[0], coming[2] + noise[1], max(0.0, self.kmh + self.rng.normal(0, 3)), left, road,
                        change=1.0 if self.kmh < 1 else 20.0, features=features)

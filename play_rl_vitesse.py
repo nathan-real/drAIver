@@ -93,7 +93,14 @@ def main():
     infos, km, started = [], 0.0, world.clock()
     with open(path, "w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "reason", "f9", "route"])
+        writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "shocks", "shock_loss",
+                         "reason", "f9", "route"])
+        images = open(path.replace(".csv", "_images.csv"), "w", newline="")  # Une ligne par image : réglage des chocs
+        details = csv.writer(images)
+        details.writerow(["t", "kmh", "target", "gas", "brake", "steering", "ahead", "road_left", "road_right", "shock",
+                          "exits", "f9"])
+        env.trace = lambda values: details.writerow([round(world.clock() - started, 3), *(round(float(v), 3) for v in values),
+                                                     getattr(control, "seen", 0)])
         try:
             for item in drive(env, choose, 10**9, control, print):
                 if item is None:
@@ -103,8 +110,11 @@ def main():
                 km += info["kmh"] / 3600 * info["frames"] * FRAME_TIME
                 writer.writerow([round(world.clock() - started, 2), round(km, 3), round(info["kmh"], 1),
                                  round(info["target"], 1), round(info["offset"], 1), round(info["steering"], 3),
-                                 round(info["ahead"], 3), round(info["brake"], 2), info["exits"], info["reason"],
+                                 round(info["ahead"], 3), round(info["brake"], 2), info["exits"],
+                                 info["shocks"], round(info["shock_loss"], 1), info["reason"],
                                  getattr(control, "seen", 0), args.route])
+                if info["shocks"]:
+                    print(f"Choc détecté à {km:.2f} km ({info['shock_loss']:.0f} km/h perdus)")
                 if info["exits"]:
                     print(f"Sortie détectée à {km:.2f} km ({info['kmh']:.0f} km/h)")
                 if len(infos) % 10 == 0:
@@ -115,6 +125,7 @@ def main():
         except (Stopped, KeyboardInterrupt):
             pass
         finally:
+            images.close()
             env.close()
             if monitor is not None:
                 monitor.close()
@@ -122,7 +133,7 @@ def main():
         total = summarize(infos)
         clock = world.clock() - started
         print(f"\n{name}, route {args.route} : {km:.2f} km en {int(clock // 60)} min {clock % 60:02.0f} s (respawns compris) | "
-              f"{total['kmh']:.0f} km/h de moyenne | {total['exits']} sorties détectées, "
+              f"{total['kmh']:.0f} km/h de moyenne | {total['shocks']} chocs et {total['exits']} sorties détectés, "
               f"{getattr(control, 'seen', 0)} signalées avec F9 | {total['respawns']} respawns")
         print(f"Journal : {path}")
 

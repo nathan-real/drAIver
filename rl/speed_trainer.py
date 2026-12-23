@@ -21,24 +21,26 @@ from matplotlib.figure import Figure
 from .config import FRAME_TIME, RUNS_DIR, PPOConfig
 from .env import RespawnError
 from .ppo import PPO, RolloutBuffer
-from .speed_env import OBS_SIZE
+from .speed_env import OBS_SIZE, POINT_FRAMES
 from .trainer import BestModelTracker, NoControl, covered_by, safe_reset, unblock
 
 REWARD_SCALE = 0.1  # Le critique apprend mieux des valeurs proches de 1
 
-LOG_FIELDS = ["update", "minutes", "score", "score_average", "kmh", "exits", "exits_per_10min", "respawns", "target",
+LOG_FIELDS = ["update", "minutes", "score", "score_average", "kmh", "exits", "exits_per_10min", "shocks", "shocks_per_10min",
+              "penalty", "respawns", "target",
               "offset_mean", "offset_std", "brake", "std", "lag", "kl", "value_loss", "explained_variance",
               "actor_trained"]
 DECISION_FIELDS = ["update", "kmh", "target", "offset", "mean_offset", "steering", "ahead", "road_left", "road_right",
-                   "brake", "exits", "reason"]
+                   "brake", "exits", "shocks", "shock_loss", "penalty", "reason"]
 
 
 def speed_ppo_config(**changes):
-    # gamma 0.9 : une décision est jugée sur les ~5 s qui suivent. À 0.97 (~18 s), le hasard des sorties suivantes
-    # brouille tout : en simulation, un essai sur trois faisait alors moins bien que la règle.
-    config = replace(PPOConfig(), rollout_steps=256, minibatch_size=64, epochs=8, gamma=0.9, gae_lambda=0.95,
+    # gamma 0.81 : une décision (~1 s) est jugée surtout sur les ~5 s qui suivent. Un choc 5 s plus tard compte encore
+    # pour un tiers : 0.81 puissance 5. Sur ~18 s, le hasard des sorties suivantes brouillait tout : en simulation, un
+    # essai sur trois faisait alors moins bien que la règle.
+    config = replace(PPOConfig(), rollout_steps=256, minibatch_size=64, epochs=8, gamma=0.81, gae_lambda=0.95,
                      actor_lr=3e-4, critic_lr=1e-3, entropy_coef=0.0, target_kl=0.02, critic_warmup_updates=4,
-                     best_window=10)
+                     best_window=5)
     return replace(config, **changes)
 
 
@@ -143,26 +145,27 @@ def drive(env, choose, decisions, control, log, obs=None, guard=None):
 def summarize(infos):
     """Bilan d'une liste d'infos de décisions : vitesse moyenne, sorties..."""
     minutes = sum(i["frames"] for i in infos) * FRAME_TIME / 60
-    exits = sum(i["exits"] for i in infos)
+    exits, shocks = sum(i["exits"] for i in infos), sum(i["shocks"] for i in infos)
     offsets = np.array([i["offset"] for i in infos])
     return {"minutes": minutes, "kmh": float(np.mean([i["kmh"] for i in infos])), "exits": exits,
-            "exits_per_10min": 10 * exits / minutes, "respawns": sum(bool(i["reason"]) for i in infos),
+            "exits_per_10min": 10 * exits / minutes, "shocks": shocks, "shocks_per_10min": 10 * shocks / minutes,
+            "penalty": sum(i["penalty"] for i in infos), "respawns": sum(bool(i["reason"]) for i in infos),
             "target": float(np.mean([i["target"] for i in infos])), "offset_mean": float(offsets.mean()),
             "offset_std": float(offsets.std()), "brake": float(np.mean([i["brake"] for i in infos]))}
 
 
 def save_plot(rows, path):
-    figure = Figure(figsize=(15, 4))
+    figure = Figure(figsize=(20, 4))
     FigureCanvasAgg(figure)
     x = [r["update"] for r in rows]
 
     def smooth(name):
-        y = np.array([r[name] for r in rows], float)
+        y = np.array([r.get(name, np.nan) for r in rows], float)  # Anciennes sessions : chocs non mesurés
         return np.array([y[max(0, i - 9) : i + 1].mean() for i in range(len(y))]), y
 
-    titles = (("score", "Score (vitesse moins sorties)"), ("kmh", "Vitesse moyenne (km/h)"),
-              ("exits_per_10min", "Sorties par 10 min"))
-    for axis, (name, title) in zip(figure.subplots(1, 3), titles):
+    titles = (("score", "Score (vitesse moins punitions)"), ("kmh", "Vitesse moyenne (km/h)"),
+              ("shocks_per_10min", "Chocs par 10 min"), ("exits_per_10min", "Sorties longues par 10 min"))
+    for axis, (name, title) in zip(figure.subplots(1, 4), titles):
         mean, raw = smooth(name)
         axis.plot(x, raw, alpha=0.3)
         axis.plot(x, mean, label="moyenne sur 10")
@@ -231,9 +234,9 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                     buffer.add(seen, raw, log_prob, value, reward * REWARD_SCALE, False)
                     infos.append(info)
                     decisions.append({"update": update + 1, "mean_offset": round(mean * env.config.offset_scale, 1),
-                                      "reason": info["reason"], "exits": info["exits"],
-                                      **{k: round(info[k], 2) for k in ("kmh", "target", "offset", "brake", "steering",
-                                                                        "ahead", "road_left", "road_right")}})
+                                      "reason": info["reason"], "exits": info["exits"], "shocks": info["shocks"],
+                                      **{k: round(info[k], 2) for k in ("kmh", "target", "offset", "brake", "steering", "shock_loss",
+                                                                        "penalty", "ahead", "road_left", "road_right")}})
 
             update += 1
             with torch.no_grad():
@@ -242,7 +245,7 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
             trained = update > config.critic_warmup_updates
             stats = ppo.update(buffer, trained)
 
-            score = float(buffer.rewards.mean()) / REWARD_SCALE
+            score = float(buffer.rewards.mean()) / REWARD_SCALE * POINT_FRAMES / env.config.decision_frames
             verdict = tracker.update(score) if trained else ""
             row = {"update": update, "score": score, "score_average": tracker.average, **summarize(infos),
                    "std": policy.std.item() * env.config.offset_scale, "lag": env.lag_count - lag, "kl": stats["kl"],
@@ -250,7 +253,7 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                    "actor_trained": int(trained)}
             rows.append(row)
             if env.monitor is not None:
-                env.monitor.summary = (f"Mise à jour {update} : {row['kmh']:.0f} km/h, {row['exits']} sortie(s), "
+                env.monitor.summary = (f"Mise à jour {update} : {row['kmh']:.0f} km/h, {row['shocks']} choc(s), {row['exits']} sortie(s), "
                                        f"écart moyen {row['offset_mean']:+.1f} km/h")
             _append(os.path.join(run_dir, "log.csv"), LOG_FIELDS, [row])
             _append(os.path.join(run_dir, "decisions.csv"), DECISION_FIELDS, decisions)
@@ -268,7 +271,7 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
                     plot = threading.Thread(target=save_plot, args=(list(rows), os.path.join(run_dir, "progress.png")))
                     plot.start()
             log(f"Maj {update:4d}/{n_updates} | score {score:6.3f} (moyenne {tracker.average:.3f}) | "
-                f"{row['kmh']:3.0f} km/h | sorties {row['exits']} | respawns {row['respawns']} | "
+                f"{row['kmh']:3.0f} km/h | chocs {row['shocks']} | sorties {row['exits']} | respawns {row['respawns']} | "
                 f"écart {row['offset_mean']:+5.1f} km/h | retards {row['lag']}"
                 f"{'' if trained else ' | échauffement du critique'}{' | ' + verdict if verdict else ''}")
     except (Stopped, KeyboardInterrupt):

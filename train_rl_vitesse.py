@@ -35,7 +35,7 @@ def countdown():
 def main():
     parser = argparse.ArgumentParser(description="RL de vitesse, volant bloqué")
     parser.add_argument("--resume", help="latest.pt d'une session à continuer")
-    parser.add_argument("--updates", type=int, default=160, help="Nombre total de mises à jour (~2 min 20 chacune)")
+    parser.add_argument("--updates", type=int, default=80, help="Nombre total de mises à jour (~4 min 30 chacune)")
     parser.add_argument("--max-offset", type=float, help="Écart maximal avec la règle, en km/h (défaut : 50, ou celui "
                         "de la session reprise)")
     parser.add_argument("--output", default=None, help=f"Meilleur modèle (défaut : {BEST_MODEL}, rien avec --sim)")
@@ -50,6 +50,9 @@ def main():
         checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
         if checkpoint.get("kind") != "vitesse":
             raise SystemExit("Cette session n'est pas un RL de vitesse (ancien RL : archives/premier_rl/train_rl.py).")
+        if "shock_min_penalty" not in checkpoint["speed_config"]:
+            raise SystemExit("Cette session date d'avant la punition des chocs : ses règles sont différentes, "
+                             "il faut repartir de zéro (sans --resume).")
         config = load_speed_config(checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
         print(f"Reprise à la mise à jour {checkpoint['update']}")
 

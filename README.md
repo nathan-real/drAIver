@@ -584,17 +584,19 @@ Pendant `train_rl.py` et `play_rl.py`, une **fenêtre de suivi** s'ouvre à droi
 
 ### RL de vitesse, volant bloqué
 
-Nouvelle approche (étape 20 de l'historique). `model.pth` garde le volant ; l'IA choisit seulement de rouler plus ou moins vite que la règle de `--target-speed`. Elle gagne des points pour la distance parcourue et en perd à chaque sortie.
+Nouvelle approche (étape 20 de l'historique). `model.pth` garde le volant ; l'IA choisit seulement de rouler plus ou moins vite que la règle de `--target-speed`. Elle gagne des points pour la distance parcourue et en perd à chaque choc contre une barrière (15 à 40, selon la vitesse perdue), sortie longue ou blocage (30). Mordre brièvement dans l'herbe ne coûte rien (étape 23).
 
 ```
 uv run python lancer_jeu.py
-uv run python train_rl_vitesse.py --updates 10                          # essai court, ~25 min
-uv run python train_rl_vitesse.py --resume rl_runs/<session>/latest.pt  # continuer jusqu'à 160
+uv run python train_rl_vitesse.py --updates 5                           # essai court, ~25 min
+uv run python train_rl_vitesse.py --resume rl_runs/<session>/latest.pt  # continuer jusqu'à 80 (~6 h en tout)
 uv run python play_rl_vitesse.py --km 6.5                               # le RL, chronométré sur 6,5 km
 uv run python play_rl_vitesse.py --km 6.5 --rule                        # la règle seule, pour comparer
 ```
 
-Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix de l'IA, vitesse, sorties. `--sans-suivi` la retire.
+Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix de l'IA, vitesse, chocs, sorties. `--sans-suivi` la retire.
+
+`play_rl_vitesse.py` écrit deux journaux : un par décision, et un par image (`*_images.csv`) pour régler la détection des chocs. Appuyer sur F9 à chaque choc contre une barrière permet de la vérifier.
 
 **Route des mesures :** les temps sur 6,5 km se font sur la route de graine (seed) **`6a461b66`**, la même pour Nathan, la règle et le RL. La graine est notée dans chaque journal de `play_rl_vitesse.py`.
 

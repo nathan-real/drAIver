@@ -19,7 +19,7 @@ class SpeedDashboard(Dashboard):
         self.speeds = deque(maxlen=round(history_s / FRAME_TIME))  # (vitesse, vitesse visée)
         self.status = self.summary = self.event = ""
         self.km = self.seconds = 0.0
-        self.exits = self.respawns = 0
+        self.exits = self.respawns = self.shocks = 0
         self.values = None
         self.points = deque(maxlen=self.speeds.maxlen)
         self.penalty_text, self.penalty_time = "", 0.0
@@ -34,14 +34,16 @@ class SpeedDashboard(Dashboard):
         """Message seul (pause, déblocage...), avec les mêmes arguments que Dashboard.update."""
         self._draw(status or (args[9] if len(args) > 9 else "") or self.status)
 
-    def frame(self, reading, speed, target, offset, gas, brake, gained, penalty, exits, reason):
-        """Appelée par SpeedEnv à chaque image. gained : points de vitesse ; penalty : points perdus (0 ou 30)."""
+    def frame(self, reading, speed, target, offset, gas, brake, gained, penalty, exits, reason, shock=0.0):
+        """Appelée par SpeedEnv à chaque image. gained : points de vitesse ; penalty : points perdus ; shock : vitesse perdue
+        dans un choc (km/h), ou 0."""
         self.values = (reading, speed, target, offset, gas, brake)
         self.gained += gained
         self.lost += penalty
         self.points.append(gained / FRAME_TIME)
         if penalty:
-            why = "voiture arrêtée" if reason == "stuck" else "sortie de route"
+            why = ("voiture arrêtée" if reason == "stuck" else "sortie de route" if exits
+                   else f"choc, {shock:.0f} km/h perdus")
             self.penalty_text, self.penalty_time = f"−{penalty:.0f} : {why}", self.seconds
         self.speeds.append((speed, target))
         self.km += speed / 3600 * FRAME_TIME
@@ -49,6 +51,7 @@ class SpeedDashboard(Dashboard):
         if exits:
             self.exits += exits
             self.event = f"Dernière sortie : à {self.km:.1f} km, {speed:.0f} km/h quand elle a été comptée"
+        self.shocks += bool(shock)
         self.respawns += bool(reason)
         self._draw(self.status + (f" | touche R : {REASONS.get(reason, reason)}" if reason else ""))
 
@@ -111,7 +114,7 @@ class SpeedDashboard(Dashboard):
         total = self.gained - self.lost
         draw.text((440, 422), f"{total:+.0f}", font=f["big"], fill=GREEN if total >= 0 else RED)
         draw.text((20, 450), f"Vitesse : +{self.gained:.0f}", font=f["text"], fill=GREEN)
-        draw.text((200, 450), f"Sorties : −{self.lost:.0f}", font=f["text"], fill=RED if self.lost else MUTED)
+        draw.text((200, 450), f"Chocs et sorties : −{self.lost:.0f}", font=f["text"], fill=RED if self.lost else MUTED)
         if self.penalty_text:
             ago = self.seconds - self.penalty_time
             recent = ago < 10  # Bien visible pendant 10 s, puis discrète
@@ -123,7 +126,7 @@ class SpeedDashboard(Dashboard):
         draw.line([20, 504, WIDTH - 20, 504], fill=LINE)
         mean = self.km / self.seconds * 3600 if self.seconds else 0
         draw.text((20, 510), f"{self.km:.1f} km en {self.seconds / 60:.0f} min | {mean:.0f} km/h | "
-                  f"{self.exits} sorties, {self.respawns} respawns", font=f["bold"], fill=TEXT)
+                  f"{self.shocks} chocs, {self.exits} sorties, {self.respawns} R", font=f["bold"], fill=TEXT)
         draw.text((20, 536), self.event, font=f["small"], fill=MUTED)
         draw.text((20, 556), self.summary, font=f["small"], fill=MUTED)
 
