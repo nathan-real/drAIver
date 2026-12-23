@@ -962,6 +962,12 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 
 **Ce qui a été fait :** `recorder.py rapide` enregistre l'image, la manette et la vitesse estimée (`model_vitesse.pth`). Rond signale une erreur : `train.py` ignore 3 s avant et après. Ces clips pèseront 25 % des lots. Tests : `tests/test_recorder.py`.
 
+**Clip d'essai `run_20261223_202753` :** 68 s, 1 016 images correctes, 131 km/h en moyenne (estimation peu sûre au-dessus de 120). Le bouton rond reste à vérifier.
+
+**Rouler des deux côtés de la route gêne-t-il le volant ?** (question de Nathan) Place estimée d'après les bords de la route, mesure approximative. En ligne droite dans l'heure de conduite, la voiture est au milieu environ une fois sur deux, et sinon autant à gauche qu'à droite. Sur la session de test, l'erreur de `model.pth` varie peu : 0,031 à gauche, 0,028 au milieu, 0,039 à droite. Ce n'est donc sans doute pas la cause principale.
+
+**Cadrage, rappel de l'étape 10 :** les 8 sessions de conduite normale ont toutes l'ancien cadrage (capot 2 lignes plus haut sur 72, route plus large). Les clips de forêt, les clips rapides et le jeu pendant la conduite ont le nouveau. Effet sur les virages ratés : possible, pas encore mesuré.
+
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
 **Suite :** clip d'essai, 25 min de conduite rapide hors de `6a461b66`, réentraîner le volant et tester le modèle de vitesse sur des clips jamais vus, puis RL avec deux réglages (ligne droite et virage).
