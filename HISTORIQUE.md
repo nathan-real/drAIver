@@ -1025,9 +1025,21 @@ Sur un clip rapide jamais vu (`210705`), entrée de virage = 0,27 s après un vo
 - **Gain 1,25 : pas de conclusion.** Cinq des sept endroits habituels passent (km 1,57 à 3,52), mais de nouveaux chocs arrivent dans le premier kilomètre et le volant change de côté 50 % plus souvent. Après la sortie du km 4,8, Nathan a fait un respawn : la voiture, ralentie, a peut-être évité le choc habituel du km 4,97. On peut donc compter 6 ou 7.
 - **Un essai de 4 min 30 ne suffit pas** à départager deux réglages proches.
 
+**Voir les virages plus loin ?** (question de Nathan ; essai hors du jeu et hors du dépôt) Un réseau prédit, à partir d'une image, le braquage le plus fort dans quatre tranches de temps. Entraîné sur les clips rapides, la forêt et une partie de la conduite normale, testé sur deux clips rapides jamais vus. Question : le volant est encore presque droit (moins de 0,25), un virage serré (plus de 0,6) arrive-t-il ?
+
+| Virage dans | AUC nouveau (deux clips) | AUC `model_virage.pth` | Détectés à 20 % de fausses alertes, nouveau | `model_virage.pth` |
+|---|---|---|---|---|
+| 0 à 0,5 s | 0,78 ; 0,82 | 0,59 ; 0,68 | 62 % ; 68 % | 34 % ; 47 % |
+| 0,5 à 1 s | 0,75 ; 0,75 | 0,61 ; 0,61 | 58 % ; 55 % | 39 % ; 33 % |
+| 1 à 1,5 s | 0,75 ; 0,68 | 0,60 ; 0,57 | 54 % ; 42 % | 37 % ; 29 % |
+| 1,5 à 2 s | 0,64 ; 0,59 | 0,55 ; 0,56 | 38 % ; 32 % | 30 % ; 27 % |
+
+- Utile jusqu'à 1 s, encore un peu jusqu'à 1,5 s, presque plus au-delà. Garder plus de haut d'image n'aide pas.
+- L'annonce actuelle est faible à haute vitesse : c'est sans doute une partie des virages abordés trop vite.
+
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
-**Suite :** comparer les réglages du volant sur des essais plus longs, puis modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
+**Suite :** nouvelle annonce des virages jusqu'à 1,5 s ; comparer les réglages du volant sur des essais plus longs ; modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
 
 ---
 
