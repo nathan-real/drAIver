@@ -3,6 +3,7 @@
   uv run python play_rl_vitesse.py              # le RL
   uv run python play_rl_vitesse.py --rule       # la règle seule (écart 0) : la référence à battre
   uv run python play_rl_vitesse.py --rule --plus 25                      # la règle, 25 km/h plus vite partout
+  uv run python play_rl_vitesse.py --rule --droite 105 --virage 70       # deux vitesses visées séparées
   uv run python play_rl_vitesse.py --rule --volant model_rapide.pth      # un autre modèle de direction
   uv run python play_rl_vitesse.py --km 6.5     # s'arrête après 6,5 km et donne le temps
 
@@ -33,6 +34,9 @@ def main():
     parser.add_argument("--model", default=BEST_MODEL)
     parser.add_argument("--rule", action="store_true", help="La règle seule, pour comparer")
     parser.add_argument("--plus", type=float, default=0, help="Avec --rule : km/h ajoutés partout à la vitesse visée")
+    parser.add_argument("--droite", type=float, help="Avec --rule : vitesse visée en ligne droite, en km/h")
+    parser.add_argument("--virage", type=float, help="Avec --rule : vitesse visée en virage serré, en km/h")
+    parser.add_argument("--frein-fort", action="store_true", help="Avec --rule : freiner à fond, dès 5 km/h de trop")
     parser.add_argument("--volant", help=f"Modèle de direction (défaut : {STEERING_MODEL}, ou celui avec lequel l'IA a appris)")
     parser.add_argument("--gain", type=float, default=1, help="Multiplie le volant : 1.25 = tourne 25 %% plus fort")
     parser.add_argument("--loin", action="store_true",
@@ -44,13 +48,20 @@ def main():
     args = parser.parse_args()
     if args.plus and not args.rule:
         parser.error("--plus va avec --rule")
+    if (args.droite or args.virage or args.frein_fort) and not args.rule:
+        parser.error("--droite, --virage et --frein-fort vont avec --rule")
     if args.loin and not args.rule:
         parser.error("--loin va avec --rule : le RL n'a pas appris avec cette annonce")
     if args.volant and not os.path.exists(args.volant):
         parser.error(f"{args.volant} n'existe pas")
 
     policy, config = None, SpeedConfig(steering_model=args.volant or STEERING_MODEL,
-                                       far_model=virage_loin.MODEL_PATH if args.loin else "")
+                                       far_model=virage_loin.MODEL_PATH if args.loin else "",
+                                       strong_brake=args.frein_fort)
+    config.base_straight = args.droite or config.base_straight
+    config.base_turn = args.virage or config.base_turn
+    if config.base_turn >= config.base_straight:
+        parser.error("La vitesse en virage doit être plus basse que celle en ligne droite")
     if not args.rule:
         if not os.path.exists(args.model):
             raise SystemExit(f"{args.model} n'existe pas encore : lancez d'abord train_rl_vitesse.py.")
@@ -64,6 +75,10 @@ def main():
         return (args.plus / config.offset_scale if args.rule else policy.act(torch.from_numpy(obs).unsqueeze(0), True)[0].item()), None
 
     name = "règle seule" + (f" {args.plus:+.0f} km/h" if args.plus else "") if args.rule else args.model
+    if args.droite or args.virage:
+        name += f" {config.base_straight:g}/{config.base_turn:g} km/h"
+    if args.frein_fort:
+        name += ", frein fort"
     if config.steering_model != STEERING_MODEL:
         name += f", volant {config.steering_model}"
     if args.gain != 1:
@@ -97,7 +112,7 @@ def main():
     os.makedirs("journaux", exist_ok=True)
     path = os.path.join("journaux", time.strftime("rl_vitesse_%Y%m%d_%H%M%S.csv"))
     infos, km, started = [], 0.0, world.clock()
-    with open(path, "w", newline="") as file:
+    with open(path, "w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "shocks", "shock_loss",
                          "reason", "f9", "route", "conducteur"])

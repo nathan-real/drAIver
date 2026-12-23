@@ -367,6 +367,29 @@ def test_far_turn():
         assert abs(rule.target - target) < 1e-6, (turn, rule.target)
 
 
+def test_strong_brake():
+    """Frein à fond dès 5 km/h de trop, relâché à 2 km/h ; sans l'option, le frein reste progressif."""
+
+    class Car(FixedWorld):
+        def read(self):
+            return Reading(0.0, 0.0, self.shown, 1.0, 1.0, 20.0)  # `kmh` est modifié par le monde simulé
+
+    def pedals(strong, speeds):
+        world = Car()
+        env = SpeedEnv(world, SpeedConfig(strong_brake=strong, base_straight=80, base_turn=60))
+        world.shown = 90.0
+        env.reset()
+        out = []
+        for world.shown in speeds:
+            out.append(env._frame()[2:])
+        return out
+
+    speeds = (90.0, 86.0, 83.0, 81.0, 83.0, 86.0)
+    assert [brake for _, brake in pedals(True, speeds)] == [1.0, 1.0, 1.0, 0.0, 0.0, 1.0]
+    assert max(brake for _, brake in pedals(False, speeds)) < 0.5
+    assert all(gas == 0 for gas, brake in pedals(True, speeds) if brake)
+
+
 def test_two_settings_follow_the_road():
     """Une décision par portion de route : coupée dès qu'un virage est annoncé, et gardée jusqu'à sa fin."""
 

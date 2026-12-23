@@ -1081,6 +1081,27 @@ L'IA à deux réglages n'a **pas appris à ralentir en virage** : son écart y e
 
 **Décision / suite :** pas de nuit d'entraînement avec cette version. Elle reste en option, et un seul réglage redevient la version par défaut. Prochaine piste à discuter : mieux freiner avant les virages, puisque l'annonce lointaine n'a pas fait baisser la vitesse d'entrée.
 
+**Suite, le 23/12 au soir : freiner plus fort, idée de Nathan.** Comparaison entre ses 7 clips rapides et deux chronos de l'IA (règle +25, avec et sans `--loin`) :
+
+| | Nathan | IA |
+|---|---|---|
+| Force du frein (médiane) | 1,0 | 0,42 à 0,51 |
+| Durée d'un freinage (médiane) | 0,47 à 0,67 s | 0,30 à 0,33 s |
+| Freinages par minute | 11 à 23 | environ 8 |
+| Vitesse perdue par freinage (médiane) | 12 à 21 km/h | environ 7 km/h |
+
+Autre cause : la règle +25 visait encore 85 km/h en virage serré, donc elle ne demandait presque pas de ralentir. Deux options ajoutées à `play_rl_vitesse.py --rule` : `--droite` et `--virage` (deux vitesses visées séparées), et `--frein-fort` (frein à fond dès 5 km/h de trop, relâché à 2).
+
+En simulation, un trajet de 40 km par version :
+
+| Version | Vitesse | Chocs détectés | Sorties |
+|---|---|---|---|
+| +25 partout | 79 km/h | 103 | 32 |
+| 105 / 70 | 77 km/h | 21 | 10 |
+| 105 / 70, frein fort | 76 km/h | 12 | 6 |
+
+À vérifier dans le jeu : un chrono avec 105 / 70, puis le même avec le frein fort.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*

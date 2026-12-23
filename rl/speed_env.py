@@ -61,6 +61,10 @@ class SpeedConfig:
     # Modèles supervisés utilisés, enregistrés avec l'IA : elle doit conduire avec ceux de son entraînement
     steering_model: str = "model.pth"
     far_model: str = ""  # model_virage_loin.pth : annonce jusqu'à 1,5 s
+    # Frein fort : à fond, comme Nathan (il freine à 1,0 ; la règle, le plus souvent vers 0,5)
+    strong_brake: bool = False
+    strong_brake_over: float = 5.0  # km/h de trop pour commencer à freiner...
+    strong_brake_until: float = 2.0  # ... et pour relâcher
 
     # Coût d'une sortie, en points (1 = 100 km/h pendant ~0,5 s). À 30, rouler 10 km/h plus vite ne vaut le coup que si cela
     # provoque moins d'une sortie toutes les ~2,5 min
@@ -124,6 +128,7 @@ class SpeedEnv:
         self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.offset = 0.0
         self.offsets, self.in_turn = [0.0, 0.0], False  # Écarts gardés : ligne droite, virage
+        self.braking = False  # Frein fort en cours
         self.lag_count = 0
         self.on_frame = None  # Fonction appelée à chaque image : lecture du clavier, journal
         self.trace = None  # Fonction qui reçoit les mesures de chaque image (journal détaillé de play_rl_vitesse.py)
@@ -171,6 +176,13 @@ class SpeedEnv:
         kmh = self.road_speed.step(self.raw_speed, *self.pedals, min(r.road_left, r.road_right) < 0.5)
         gas, brake = self.rule.pedals(r.steering, r.ahead, kmh, self.offset,
                                       self.config.min_target, self.config.max_target)
+        if self.config.strong_brake and kmh is not None:
+            limit = self.config.strong_brake_until if self.braking else self.config.strong_brake_over
+            self.braking = self.rule.speed - self.rule.target > limit
+            if self.braking:
+                gas, brake = 0.0, 1.0
+            elif brake:  # Entre les deux seuils : on lève seulement le pied
+                gas, brake = 0.0, 0.0
         self.pedals = (gas, brake)
         self.world.send(r.steering, gas, brake)
         speed = self.rule.speed if r.kmh is not None else 0.0  # Vitesse inconnue : pas de points
@@ -222,6 +234,7 @@ class SpeedEnv:
         self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.offset = 0.0
         self.offsets, self.in_turn = [0.0, 0.0], False
+        self.braking = False
         self.history.clear()
         self.frames_since_respawn = 0
         self.one_off = self.both_off = self.still = 0

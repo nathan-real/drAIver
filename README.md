@@ -595,7 +595,10 @@ uv run python train_rl_vitesse.py --updates 5                           # essai 
 uv run python train_rl_vitesse.py --resume rl_runs/<session>/latest.pt  # continuer jusqu'à 80 (~6 h en tout)
 uv run python play_rl_vitesse.py --km 6.5                               # le RL, chronométré sur 6,5 km
 uv run python play_rl_vitesse.py --km 6.5 --rule                        # la règle seule, pour comparer
+uv run python play_rl_vitesse.py --km 6.5 --rule --droite 105 --virage 70 --loin --frein-fort --volant model_rapide.pth
 ```
+
+Avec `--rule` : `--droite` et `--virage` règlent les deux vitesses visées, `--frein-fort` freine à fond dès 5 km/h de trop, `--loin` annonce les virages jusqu'à 1,5 s avant (étape 25).
 
 Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix de l'IA, vitesse, chocs, sorties. `--sans-suivi` la retire.
 
