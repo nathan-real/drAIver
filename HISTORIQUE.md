@@ -988,9 +988,21 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 
 **`model_rapide.pth`** : recette 15 / 20 / 10 / 55, `train.py --output model_rapide.pth` (courbe : `loss_rapide.png`). Erreur de test, ancien puis nouveau : clips rapides 0,054 -> 0,042 ; forêt 0,036 -> 0,030 ; récupération 0,118 -> 0,123 ; conduite normale 0,032 -> 0,036. À comparer dans le jeu avant de remplacer `model.pth`. `play_rl_vitesse.py` accepte `--volant` et `--plus` (règle plus rapide partout) pour comparer deux volants à la même vitesse visée.
 
+**Chronos à vitesse visée égale** (Nathan, `6a461b66`, 6,5 km, règle +25 km/h partout ; trois faux départs écartés) :
+
+| Conduite | Temps | Vitesse moyenne | Chocs F9 | Temps avec un côté hors route |
+|---|---|---|---|---|
+| RL, chocs punis | 4 min 30 | 87 km/h | 9 | 7,3 % |
+| Règle +25, `model.pth` | 4 min 31 | 87 km/h | 10 | 8,8 % |
+| Règle +25, `model_rapide.pth` | 4 min 27 | 88 km/h | 8 | 6,0 % |
+
+- **La règle +25 fait comme le RL :** il n'a rien appris de plus qu'un réglage uniforme.
+- **Le nouveau volant ne règle pas le problème :** 8 chocs contre 10 sur un seul essai chacun, écart trop faible pour conclure. Sept des huit sont aux mêmes endroits qu'avec l'ancien.
+- **Où ça casse :** sur 18 chocs, 15 sorties du côté droit, dont 12 en tournant à gauche. Souvent, `model_virage.pth` annonce le virage 1 à 2 s avant, le volant ne monte que peu à peu (−0,3 à −0,5), et n'arrive à −0,8 ou −0,9 qu'une fois la voiture déjà trop à droite : il tourne trop tard et trop peu.
+
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
-**Suite :** chronos à +25 km/h avec les deux volants, puis modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
+**Suite :** faire tourner le volant plus tôt et plus fort, puis modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
 
 ---
 
