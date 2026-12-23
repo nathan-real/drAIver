@@ -50,8 +50,8 @@ def main():
         checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
         if checkpoint.get("kind") != "vitesse":
             raise SystemExit("Cette session n'est pas un RL de vitesse (ancien RL : archives/premier_rl/train_rl.py).")
-        if "shock_min_penalty" not in checkpoint["speed_config"]:
-            raise SystemExit("Cette session date d'avant la punition des chocs : ses règles sont différentes, "
+        if "shock_share" not in checkpoint["speed_config"]:
+            raise SystemExit("Cette session date d'avant les réglages actuels des chocs : ses règles sont différentes, "
                              "il faut repartir de zéro (sans --resume).")
         config = load_speed_config(checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
         print(f"Reprise à la mise à jour {checkpoint['update']}")
@@ -67,7 +67,7 @@ def main():
         world, control, output = ToyWorld(args.seed), None, args.output
     else:
         from rl.speed_game import GameWorld
-        from rl.windows_io import KeyboardControl, keep_awake
+        from rl.windows_io import F9Control, keep_awake
 
         keep_awake()
         if not args.sans_suivi:
@@ -75,7 +75,7 @@ def main():
 
             monitor = SpeedDashboard()  # Avant le clic sur le jeu : sa création peut prendre la main
         world = GameWorld("cuda" if torch.cuda.is_available() else "cpu")
-        control, output = KeyboardControl(), args.output or BEST_MODEL
+        control, output = F9Control(), args.output or BEST_MODEL
         countdown()
     env = SpeedEnv(world, config)
     env.monitor = monitor

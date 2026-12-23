@@ -596,7 +596,7 @@ uv run python play_rl_vitesse.py --km 6.5 --rule                        # la rè
 
 Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix de l'IA, vitesse, chocs, sorties. `--sans-suivi` la retire.
 
-`play_rl_vitesse.py` écrit deux journaux : un par décision, et un par image (`*_images.csv`) pour régler la détection des chocs. Appuyer sur F9 à chaque choc contre une barrière permet de la vérifier.
+`play_rl_vitesse.py` écrit deux journaux : un par décision, et un par image (`*_images.csv`) pour régler la détection des chocs. Appuyer sur F9 à chaque choc contre une barrière permet de la vérifier, aussi pendant l'entraînement (journal `images.csv` de la session).
 
 **Route des mesures :** les temps sur 6,5 km se font sur la route de graine (seed) **`6a461b66`**, la même pour Nathan, la règle et le RL. La graine est notée dans chaque journal de `play_rl_vitesse.py`.
 

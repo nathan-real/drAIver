@@ -49,17 +49,21 @@ class SpeedConfig:
     # provoque moins d'une sortie toutes les ~2,5 min
     exit_penalty: float = 30.0
 
-    # Choc contre une barrière : 15 points pour `shock_min_loss` km/h perdus, 40 à partir de `shock_max_loss`.
-    # Seuil vérifié dans le jeu le 23/12/2026 : 7 des 8 chocs signalés avec F9, une seule alerte en trop.
+    # Choc contre une barrière : 15 points jusqu'à `shock_min_loss` km/h perdus, 40 à partir de `shock_max_loss`.
+    # Compté dès `shock_share` de la vitesse perdue, entre `shock_floor` et `shock_min_loss` km/h.
+    # Seuil vérifié dans le jeu le 23/12/2026 : 7 des 8 chocs signalés avec F9, 2 alertes en trop.
+    shock_share: float = 0.12
+    shock_floor: float = 7.0
     shock_min_loss: float = 12.0
     shock_max_loss: float = 50.0
     shock_min_penalty: float = 15.0  # 0 : chocs non punis (première longue session)
     shock_max_penalty: float = 40.0
 
-    # Une sortie : les deux côtés hors route pendant ~1 s, ou un seul pendant ~2 s. Dans 53 min de conduite humaine,
-    # ces seuils ne se déclenchent que 1 et 2 fois. La voiture a ensuite le droit de revenir seule.
-    exit_both_frames: int = 15
-    exit_one_frames: int = 30
+    # Une sortie : les deux côtés hors route pendant ~2 s, ou un seul pendant ~3 s. À 1 et 2 s, de
+    # petits chocs et de simples passages dans l'herbe étaient punis comme des sorties (23/12/2026).
+    # La voiture a ensuite le droit de revenir seule.
+    exit_both_frames: int = 30
+    exit_one_frames: int = 45
     respawn_frames: int = 60  # ~4 s hors route : touche R (décision de Nathan du 22/12/2026)
     stuck_frames: int = 45  # ~3 s sans que l'image bouge
     grace_frames: int = 45  # Après R : 3 s pour démarrer et retrouver sa place, sans sortie comptée
@@ -97,7 +101,7 @@ class SpeedEnv:
         self.world = self.pad = world  # `pad` : nom attendu par les outils de rl/trainer.py (pause, déblocage)
         self.config = config or SpeedConfig()
         self.rule = TargetSpeedRule(self.config.base_straight, self.config.base_turn)
-        self.shocks = ShockDetector(self.config.shock_min_loss)
+        self.shocks = ShockDetector(self.config.shock_share, self.config.shock_floor, self.config.shock_min_loss)
         self.offset = 0.0
         self.lag_count = 0
         self.on_frame = None  # Fonction appelée à chaque image : lecture du clavier, journal

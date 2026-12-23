@@ -83,6 +83,25 @@ def restart(env, control, log):
                     raise Stopped from None
 
 
+class ImageLog:
+    """Journal détaillé, une ligne par image : permet de régler la détection des chocs avec les appuis sur F9."""
+
+    FIELDS = ["t", "kmh", "target", "gas", "brake", "steering", "ahead", "road_left", "road_right", "shock", "exits", "f9"]
+
+    def __init__(self, path, clock, control):
+        self.file = open(path, "w", newline="")
+        self.writer = csv.writer(self.file)
+        self.writer.writerow(self.FIELDS)
+        self.clock, self.control, self.started = clock, control, clock()
+
+    def __call__(self, values):
+        self.writer.writerow([round(self.clock() - self.started, 3), *(round(float(v), 3) for v in values),
+                              getattr(self.control, "seen", 0)])
+
+    def close(self):
+        self.file.close()
+
+
 class LoopGuard:
     """Voiture reposée toujours au même mauvais endroit : le reconnaître pour la débloquer."""
 
@@ -212,6 +231,7 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
     log(f"Dossier de la session : {run_dir}")
     log("Entrée : pause / reprise. Échap ou Ctrl+C : arrêt propre.")
     obs, guard, plot = None, LoopGuard(env.config), None
+    images = env.trace = ImageLog(os.path.join(run_dir, "images.csv"), env.world.clock, control)
     try:
         while update < n_updates:
             if env.monitor is not None:
@@ -259,6 +279,7 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
             _append(os.path.join(run_dir, "decisions.csv"), DECISION_FIELDS, decisions)
             if verdict and best_path:
                 save_model(policy, best_path, env.config)
+            images.file.flush()
             latest = os.path.join(run_dir, "latest.pt")
             torch.save({"kind": "vitesse", "policy": policy.state_dict(), "speed_config": vars(env.config),
                         "update": update, "best": tracker.best, "recent": list(tracker.recent), "rows": rows,
@@ -277,6 +298,8 @@ def train(env, policy, config, run_dir=None, best_path=None, n_updates=100, cont
     except (Stopped, KeyboardInterrupt):
         log("\nArrêt demandé.")
     finally:
+        env.trace = None
+        images.close()
         env.close()
         if plot is not None:
             plot.join()

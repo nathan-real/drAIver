@@ -4,7 +4,8 @@ Idée du groupe (23/12/2026). Une barrière renvoie la voiture sur la route : la
 de SpeedEnv. Dans l'herbe, au contraire, la voiture ne perd presque pas de vitesse, et on ne veut pas la punir.
 
 Un choc = trois conditions :
-  1. la vitesse perdue en ~0,5 s, moins ce que le frein a pu faire perdre, dépasse `min_loss` ;
+  1. la vitesse perdue en ~0,5 s, moins ce que le frein a pu faire perdre, dépasse 12 % de la vitesse d'avant,
+     sans descendre sous 7 km/h (bruit de l'estimation) ni dépasser 12 : à 65 km/h, un petit choc fait perdre moins ;
   2. la vitesse reste basse ensuite (une erreur d'estimation d'une image ne compte pas) ;
   3. un côté de la voiture était hors route juste avant ou pendant la chute (idée de Nathan).
 """
@@ -28,8 +29,8 @@ def normal_loss(kmh, gas, brake):
 
 
 class ShockDetector:
-    def __init__(self, min_loss):
-        self.min_loss = min_loss
+    def __init__(self, share=0.12, lowest=7.0, highest=12.0):
+        self.share, self.lowest, self.highest = share, lowest, highest
         self.reset()
 
     def reset(self):
@@ -56,7 +57,7 @@ class ShockDetector:
         # Plutôt basse que haute : l'herbe fait parfois croire à une accélération (90 -> 120 -> 90)
         before = min(sorted(speeds[:WINDOW])[WINDOW // 4], max(speeds[WINDOW - 2 : WINDOW + 2]))
         lost = before - now - sum(self.losses)
-        if lost < self.min_loss or self.off > OFF_ROAD_MEMORY or self.wait:
+        if lost < min(max(self.share * before, self.lowest), self.highest) or self.off > OFF_ROAD_MEMORY or self.wait:
             return 0.0
         self.wait = REARM + WINDOW
         return lost

@@ -4,7 +4,7 @@
   uv run python play_rl_vitesse.py --rule       # la règle seule (écart 0) : la référence à battre
   uv run python play_rl_vitesse.py --km 6.5     # s'arrête après 6,5 km et donne le temps
 
-Entrée = pause, Échap = arrêt, F9 = signaler une sortie vue à l'œil (pour vérifier la détection automatique).
+Entrée = pause, Échap = arrêt, F9 = signaler un choc vu à l'œil (pour vérifier la détection automatique).
 Un appui sur R est fait au départ. Journal : journaux/rl_vitesse_<date>.csv
 """
 
@@ -18,30 +18,10 @@ import torch
 from rl.config import FRAME_TIME
 from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
 from rl.speed_policy import SpeedPolicy
-from rl.speed_trainer import NoControl, Stopped, drive, summarize
+from rl.speed_trainer import ImageLog, NoControl, Stopped, drive, summarize
 from train_rl_vitesse import BEST_MODEL, countdown
 
-KEY_F9 = 0x78
 ROUTE = "6a461b66"  # Graine (seed) de la route des mesures sur 6,5 km : la même pour Nathan, la règle et le RL
-
-
-class PlayControl:
-    """Clavier de l'entraînement, plus F9."""
-
-    def __init__(self):
-        from rl.windows_io import KeyboardControl, is_pressed
-
-        self.keys, self.is_pressed = KeyboardControl(), is_pressed
-        self.wait_resume = self.keys.wait_resume
-        self.seen, self.f9 = 0, False
-
-    def poll(self):
-        pressed = self.is_pressed(KEY_F9)
-        if pressed and not self.f9:
-            self.seen += 1
-            print(f"Sortie {self.seen} signalée (F9)")
-        self.f9 = pressed
-        return self.keys.poll()
 
 
 def main():
@@ -74,7 +54,7 @@ def main():
         args.km = args.km or 3
     else:
         from rl.speed_game import GameWorld
-        from rl.windows_io import keep_awake
+        from rl.windows_io import F9Control, keep_awake
 
         keep_awake()
         if not args.sans_suivi:
@@ -82,7 +62,7 @@ def main():
 
             monitor = SpeedDashboard()
             monitor.status = f"Conduite : {name}"
-        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu"), PlayControl()
+        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu"), F9Control()
         countdown()
 
     print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")
@@ -95,12 +75,7 @@ def main():
         writer = csv.writer(file)
         writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "shocks", "shock_loss",
                          "reason", "f9", "route"])
-        images = open(path.replace(".csv", "_images.csv"), "w", newline="")  # Une ligne par image : réglage des chocs
-        details = csv.writer(images)
-        details.writerow(["t", "kmh", "target", "gas", "brake", "steering", "ahead", "road_left", "road_right", "shock",
-                          "exits", "f9"])
-        env.trace = lambda values: details.writerow([round(world.clock() - started, 3), *(round(float(v), 3) for v in values),
-                                                     getattr(control, "seen", 0)])
+        images = env.trace = ImageLog(path.replace(".csv", "_images.csv"), world.clock, control)
         try:
             for item in drive(env, choose, 10**9, control, print):
                 if item is None:
@@ -134,7 +109,7 @@ def main():
         clock = world.clock() - started
         print(f"\n{name}, route {args.route} : {km:.2f} km en {int(clock // 60)} min {clock % 60:02.0f} s (respawns compris) | "
               f"{total['kmh']:.0f} km/h de moyenne | {total['shocks']} chocs et {total['exits']} sorties détectés, "
-              f"{getattr(control, 'seen', 0)} signalées avec F9 | {total['respawns']} respawns")
+              f"{getattr(control, 'seen', 0)} signalés avec F9 | {total['respawns']} respawns")
         print(f"Journal : {path}")
 
 

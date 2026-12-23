@@ -59,10 +59,10 @@ def test_one_penalty_per_exit_then_respawn():
 
 
 def test_short_bite_and_recovery():
-    # Une roue dans l'herbe 1 s : pas une sortie. Dehors 2,5 s puis retour : une sortie, sans touche R
+    # Une roue dans l'herbe 1 s : pas une sortie. Dehors 3,3 s puis retour : une sortie, sans touche R
     short = run(FixedWorld(lambda i: (0.0, 1.0) if 60 <= i < 75 else (1.0, 1.0)), 20)
     assert sum(r[3]["exits"] for r in short) == 0 and not short[-1][2]
-    longer = run(FixedWorld(lambda i: (0.0, 1.0) if 60 <= i < 98 else (1.0, 1.0)), 20)
+    longer = run(FixedWorld(lambda i: (0.0, 1.0) if 60 <= i < 110 else (1.0, 1.0)), 20)
     assert sum(r[3]["exits"] for r in longer) == 1 and not longer[-1][2]
 
 
@@ -70,12 +70,15 @@ def test_shock_detector():
     from rl.speed_shock import ShockDetector
 
     def shocks(speeds, off=(), brake=0.0):
-        detector = ShockDetector(12)
+        detector = ShockDetector()
         found = [detector.step(v, 0.2, brake, i in off) for i, v in enumerate(speeds)]
         return [x for x in found if x]
 
     hit, edge = [90] * 40 + [80, 65] + [60] * 40, range(38, 43)
     assert len(shocks(hit, edge)) == 1 and 20 < shocks(hit, edge)[0] <= 30
+    slow = [65] * 40 + [60] + [55] * 40
+    assert len(shocks(slow, edge)) == 1  # Petit choc à basse vitesse, sous 12 km/h perdus
+    assert not shocks([v + 35 for v in slow], edge)  # La même perte à 100 km/h : pas un choc
     assert not shocks(hit)  # Jamais hors route : pas une barrière
     assert not shocks([90] * 40 + [88] * 40, edge)  # Herbe, sans perte de vitesse
     assert not shocks([90] * 40 + [120] * 4 + [90] * 40, range(38, 60))  # Vitesse mal estimée dans l'herbe
@@ -182,6 +185,8 @@ def test_train_save_and_resume():
         assert os.path.exists(os.path.join(folder, "progress.png"))
         with open(os.path.join(folder, "log.csv")) as file:
             assert len(file.readlines()) == 5
+        with open(os.path.join(folder, "images.csv")) as file:
+            assert len(file.readlines()) == 1 + 64 * 16  # Une ligne par image de la dernière partie
 
 
 def test_dashboard_follows_the_drive():

@@ -919,6 +919,12 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 - Seuil relevé à **12 km/h** : toujours 7 sur 8, une seule alerte en trop, pendant un fort freinage. Le choc manqué est léger.
 - Dans l'herbe, la vitesse estimée monte à tort (100 → 137 km/h) juste avant beaucoup de chocs. Le détecteur en tient compte.
 
+**Session arrêtée après 4 mises à jour** (`vitesse_20261223_135407`, encore dans l'échauffement), sur deux remarques de Nathan :
+
+- De petits chocs à basse vitesse n'étaient pas comptés. Le seuil devient **12 % de la vitesse**, entre 7 et 12 km/h. Sur le chrono précédent : toujours 7 F9 sur 8, 2 alertes en trop au lieu d'une. L'effet à basse vitesse reste à vérifier.
+- Des chocs et des passages dans l'herbe étaient punis comme des sorties. Une sortie demande maintenant **2 s des deux côtés ou 3 s d'un seul** (avant : 1 s et 2 s).
+- F9 marche aussi pendant l'entraînement, et chaque session écrit un journal image par image (`images.csv`).
+
 **Décision / suite :** repartir de zéro sur `210b05da` ; les anciennes sessions ne peuvent pas être reprises. Référence à battre pour la nouvelle IA : 4 min 32 et 8 chocs.
 
 ## Où en est le projet

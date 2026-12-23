@@ -246,6 +246,9 @@ class VirtualGamepad:
             self.pad.update()
 
 
+KEY_F9 = 0x78
+
+
 class KeyboardControl:
     """Commandes de l'entraînement au clavier : Entrée = pause / reprise, Échap = arrêt propre."""
 
@@ -274,3 +277,19 @@ class KeyboardControl:
                 self._enter_was_pressed = False
                 return "resume"
             time.sleep(0.05)
+
+
+class F9Control(KeyboardControl):
+    """Les mêmes touches, plus F9 pour signaler un choc vu à l'œil : sert à vérifier la détection automatique."""
+
+    def __init__(self):
+        super().__init__()
+        self.seen, self._f9_was_pressed = 0, False
+
+    def poll(self):
+        pressed = is_pressed(KEY_F9)
+        if pressed and not self._f9_was_pressed:
+            self.seen += 1
+            print(f"Choc {self.seen} signalé (F9)")
+        self._f9_was_pressed = pressed
+        return super().poll()
