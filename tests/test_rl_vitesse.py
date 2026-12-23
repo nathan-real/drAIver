@@ -342,6 +342,31 @@ def test_steering_gain():
     assert abs(sent[0][0] - 0.5) < 1e-9 and sent[0][1:] == (0.5, 0.0) and sent[1] == (-1.0, 0.0, 0.3)
 
 
+def test_far_turn():
+    """Avec --loin, l'annonce vient du nouveau modèle : ligne droite -> vitesse haute, virage serré -> vitesse basse."""
+    import cv2
+
+    from rl.speed_game import GameWorld
+    from virage_loin import MODEL_PATH, FarTurnNet
+
+    net = FarTurnNet().eval()
+    x = torch.rand(4, 3, 27, 128)
+    with torch.no_grad():
+        assert net(x).shape == (4, 3) and ((net.turn(x) >= 0) & (net.turn(x) <= 1)).all()
+
+    class Live:
+        grab = staticmethod(lambda: cv2.imread(IMAGE))
+        speed = staticmethod(lambda: 70.0)
+
+    world = GameWorld("cpu", live=Live(), pad=ToyWorld(), far_model=MODEL_PATH)
+    for turn, target in ((0.0, 80.0), (1.0, 60.0)):
+        world.far_model.turn = lambda image, turn=turn: torch.tensor([turn])
+        reading, rule = world.read(), TargetSpeedRule(80, 60)
+        for _ in range(5):
+            rule.pedals(0.0, reading.ahead, 70.0)
+        assert abs(rule.target - target) < 1e-6, (turn, rule.target)
+
+
 IMAGE = "settings/capture_capot_2026-12-19_1280x720.png"
 
 if __name__ == "__main__":

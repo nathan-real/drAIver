@@ -8,9 +8,11 @@ import time
 import cv2
 import torch
 
+import virage_loin
 from model import SteeringNet
 from processing import process_frame
 from regle_vitesse import image_change
+from vitesse_visee import STEER_STRAIGHT, STEER_TURN
 
 from .calibration import Calibration
 from .config import CALIBRATION_PATH, EnvConfig, VisionConfig
@@ -72,12 +74,14 @@ class GameWorld:
     sleep = staticmethod(time.sleep)
 
     def __init__(self, device, live=None, pad=None, hwnd=None, calibration=CALIBRATION_PATH,
-                 steering_model=STEERING_MODEL, steering_gain=1.0):
+                 steering_model=STEERING_MODEL, steering_gain=1.0, far_model=None):
         """live, pad, hwnd : remplacés par des faux dans les tests.
-        steering_gain : multiplie le volant envoyé au jeu, sans changer celui que voient la règle et le journal."""
+        steering_gain : multiplie le volant envoyé au jeu, sans changer celui que voient la règle et le journal.
+        far_model : model_virage_loin.pth, pour que la règle ralentisse jusqu'à 1,5 s avant un virage serré."""
         self.device = device
         self.steering_model = self._load(steering_model)
         self.ahead_model = self._load(AHEAD_MODEL)
+        self.far_model = virage_loin.load(far_model, device) if far_model else None
         self.analyzer = RoadAnalyzer(Calibration.load(calibration))
         self.frame_size = VisionConfig().frame_size
         self.previous = None
@@ -128,9 +132,14 @@ class GameWorld:
             steering, inside = self._run(self.steering_model, image)
             ahead, inside_ahead = self._run(self.ahead_model, image)
             values = torch.cat([steering[0], ahead[0], inside[0], inside_ahead[0]]).cpu().numpy()
+            announced = float(values[1])
+            if self.far_model is not None:
+                # Remis à l'échelle du braquage, celle que lit la règle : STEER_STRAIGHT = droit, STEER_TURN = serré
+                turn = self.far_model.turn(image).item()
+                announced = STEER_STRAIGHT + turn * (STEER_TURN - STEER_STRAIGHT)
         road = self.analyzer.analyze(cv2.resize(frame, self.frame_size, interpolation=cv2.INTER_AREA),
                                      time.perf_counter(), SpeedReading(0.0, 0))  # Vitesse : voir vitesse_image.py
-        return Reading(float(values[0]), float(values[1]), self.live.speed(), road.road_left, road.road_right,
+        return Reading(float(values[0]), announced, self.live.speed(), road.road_left, road.road_right,
                        change, values[2:])
 
     def covered_by(self):

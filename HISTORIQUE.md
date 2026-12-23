@@ -1037,9 +1037,20 @@ Sur un clip rapide jamais vu (`210705`), entrée de virage = 0,27 s après un vo
 - Utile jusqu'à 1 s, encore un peu jusqu'à 1,5 s, presque plus au-delà. Garder plus de haut d'image n'aide pas.
 - L'annonce actuelle est faible à haute vitesse : c'est sans doute une partie des virages abordés trop vite.
 
+**Option `--loin` de `play_rl_vitesse.py`** (avec `--rule`) : `model_virage_loin.pth` (`virage_loin.py`, `train_virage_loin.py`) remplace l'annonce dans la règle, avec les tranches jusqu'à 1,5 s. Vitesse que viserait la règle 80 / 60 sur un clip rapide jamais vu à l'entraînement (il a servi à régler les seuils), 100 entrées de virage serré :
+
+| Annonce | Moyenne | 1 s avant | 0,5 s avant | À l'entrée |
+|---|---|---|---|---|
+| Aucune | 71,4 | 73,6 | 74,3 | 68,5 |
+| `model_virage.pth` | 68,7 | 70,3 | 69,6 | 65,7 |
+| **`model_virage_loin.pth`** | 67,7 | 68,1 | 66,5 | 64,1 |
+| Parfaite (vrai braquage à venir) | 62,7 | 60,0 | 60,0 | 60,0 |
+
+Gain réel mais modeste : 3 km/h de moins 0,5 s avant le virage, pour 1 km/h de moins en moyenne. À essayer dans le jeu.
+
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
-**Suite :** nouvelle annonce des virages jusqu'à 1,5 s ; comparer les réglages du volant sur des essais plus longs ; modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
+**Suite :** chrono avec `--loin` ; comparer les réglages du volant sur des essais plus longs ; modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
 
 ---
 

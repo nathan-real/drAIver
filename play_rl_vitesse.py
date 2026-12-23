@@ -17,6 +17,7 @@ import time
 
 import torch
 
+import virage_loin
 from rl.config import FRAME_TIME
 from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
 from rl.speed_game import STEERING_MODEL
@@ -34,6 +35,8 @@ def main():
     parser.add_argument("--plus", type=float, default=0, help="Avec --rule : km/h ajoutés partout à la vitesse visée")
     parser.add_argument("--volant", default=STEERING_MODEL, help="Modèle de direction")
     parser.add_argument("--gain", type=float, default=1, help="Multiplie le volant : 1.25 = tourne 25 %% plus fort")
+    parser.add_argument("--loin", action="store_true",
+                        help="Avec --rule : ralentir jusqu'à 1,5 s avant un virage serré (model_virage_loin.pth)")
     parser.add_argument("--km", type=float, default=0, help="S'arrêter après cette distance (0 : ne pas s'arrêter)")
     parser.add_argument("--route", default=ROUTE, help=f"Graine de la route choisie dans le jeu, notée dans le journal ({ROUTE})")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
@@ -41,6 +44,8 @@ def main():
     args = parser.parse_args()
     if args.plus and not args.rule:
         parser.error("--plus va avec --rule")
+    if args.loin and not args.rule:
+        parser.error("--loin va avec --rule : le RL n'a pas appris avec cette annonce")
     if not os.path.exists(args.volant):
         parser.error(f"{args.volant} n'existe pas")
 
@@ -60,6 +65,8 @@ def main():
         name += f", volant {args.volant}"
     if args.gain != 1:
         name += f", gain {args.gain:g}"
+    if args.loin:
+        name += ", annonce à 1,5 s"
     monitor = None
     if args.sim:
         from rl.speed_sim import ToyWorld
@@ -77,7 +84,8 @@ def main():
             monitor = SpeedDashboard()
             monitor.status = f"Conduite : {name}"
         world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=args.volant,
-                                   steering_gain=args.gain), F9Control()
+                                   steering_gain=args.gain,
+                                   far_model=virage_loin.MODEL_PATH if args.loin else None), F9Control()
         countdown()
 
     print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")
