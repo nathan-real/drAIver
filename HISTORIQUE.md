@@ -1000,7 +1000,7 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 - **Le nouveau volant ne règle pas le problème :** 8 chocs contre 10 sur un seul essai chacun, écart trop faible pour conclure. Sept des huit sont aux mêmes endroits qu'avec l'ancien.
 - **Où ça casse :** sur 18 chocs, 15 sorties du côté droit, dont 12 en tournant à gauche. Souvent, `model_virage.pth` annonce le virage 1 à 2 s avant, le volant ne monte que peu à peu (−0,3 à −0,5), et n'arrive à −0,8 ou −0,9 qu'une fois la voiture déjà trop à droite : il tourne trop tard et trop peu.
 
-**Deux corrections du volant préparées, pas encore essayées dans le jeu :**
+**Deux corrections du volant :**
 - `play_rl_vitesse.py --gain 1.25` : volant envoyé au jeu 25 % plus fort, sans changer la vitesse visée.
 - `train.py --lead 2` -> `model_rapide_avance.pth` : même recette, mais chaque image apprend le geste fait 2 images (0,13 s) plus tard.
 
@@ -1012,9 +1012,22 @@ Sur un clip rapide jamais vu (`210705`), entrée de virage = 0,27 s après un vo
 | `model_rapide.pth` | 1 image de retard | 0,35 | 68 % |
 | `model_rapide_avance.pth` | aucun | 0,39 | 70 % |
 
+**Dans le jeu** (Nathan, `6a461b66`, 6,5 km, règle +25, un seul essai par réglage) :
+
+| Volant | Temps | Chocs F9 | Chocs détectés | Un côté hors route | Changements de côté du volant par min |
+|---|---|---|---|---|---|
+| `model.pth` | 4 min 31 | 10 | 7 | 8,8 % | 30 |
+| `model_rapide.pth` | 4 min 27 | 8 | 6 | 6,0 % | 28 |
+| `model_rapide_avance.pth` | 4 min 32 | 11 | 16 | 17,2 % | 30 |
+| `model_rapide.pth`, gain 1,25 | 4 min 29 | 6, dont une sortie | 6 | 9,8 % | 42 |
+
+- **En avance : nettement moins bien**, écarté. La voiture sort maintenant autant à gauche qu'à droite. Mieux imiter le geste hors du jeu n'a donc pas donné une meilleure conduite.
+- **Gain 1,25 : pas de conclusion.** Cinq des sept endroits habituels passent (km 1,57 à 3,52), mais de nouveaux chocs arrivent dans le premier kilomètre et le volant change de côté 50 % plus souvent. Après la sortie du km 4,8, Nathan a fait un respawn : la voiture, ralentie, a peut-être évité le choc habituel du km 4,97. On peut donc compter 6 ou 7.
+- **Un essai de 4 min 30 ne suffit pas** à départager deux réglages proches.
+
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
-**Suite :** faire tourner le volant plus tôt et plus fort, puis modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
+**Suite :** comparer les réglages du volant sur des essais plus longs, puis modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
 
 ---
 
