@@ -1,3 +1,4 @@
+import argparse
 import csv
 import glob
 import os
@@ -21,11 +22,12 @@ VAL_DRIVING_RUN = "run_20261025_152111"  # Session complète gardée pour le tes
 # Clips courts enregistrés avec recorder.py, par catégorie :
 #   (dossiers, part de chaque lot, 1 clip sur N gardé pour le test)
 # La conduite normale prend le reste. Une catégorie sans clip est ignorée : sa part revient à la conduite.
+# Clips rapides en majorité : meilleure des recettes comparées le 23/12/2026 (HISTORIQUE, étape 24).
 CATEGORIES = {
-    "recuperation": ("dataset/recovery/run_*", 0.25, 10),
+    "recuperation": ("dataset/recovery/run_*", 0.20, 10),
     "foret": ("dataset/foret/run_*", 0.10, 5),
     "pont": ("dataset/pont/run_*", 0.05, 5),
-    "rapide": ("dataset/rapide/run_*", 0.25, 5),
+    "rapide": ("dataset/rapide/run_*", 0.55, 5),
 }
 DRIVING = "conduite"  # Nom de la conduite normale dans les affichages
 
@@ -204,6 +206,10 @@ def save_plot(train_losses, val_losses, ymax=None):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Entraîne le modèle de direction.")
+    parser.add_argument("--output", default=MODEL_PATH, help="Fichier du nouveau modèle, comparé à model.pth")
+    output = parser.parse_args().output
+
     random.seed(SEED)
     torch.manual_seed(SEED)
 
@@ -259,15 +265,15 @@ def main():
         # On garde uniquement le modèle qui a le meilleur score sur le test
         if val_loss < best_val_loss:
             best_val_loss = val_loss
-            torch.save(model.state_dict(), MODEL_PATH)
+            torch.save(model.state_dict(), output)
             message += " | saved"
 
         print(message)
 
     save_plot(train_losses, val_losses)
-    model.load_state_dict(torch.load(MODEL_PATH, map_location=device))  # Le meilleur, pas le dernier
+    model.load_state_dict(torch.load(output, map_location=device))  # Le meilleur, pas le dernier
     print_comparison(names, val_groups, old_errors, squared_errors(model, val_images, val_steering, device))
-    print(f"Best test loss: {best_val_loss:.4f}. Model: {MODEL_PATH}, curve: {PLOT_PATH}.")
+    print(f"Best test loss: {best_val_loss:.4f}. Model: {output}, curve: {PLOT_PATH}.")
 
 
 if __name__ == "__main__":

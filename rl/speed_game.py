@@ -71,10 +71,11 @@ class GameWorld:
     clock = staticmethod(time.perf_counter)
     sleep = staticmethod(time.sleep)
 
-    def __init__(self, device, live=None, pad=None, hwnd=None, calibration=CALIBRATION_PATH):
+    def __init__(self, device, live=None, pad=None, hwnd=None, calibration=CALIBRATION_PATH,
+                 steering_model=STEERING_MODEL):
         """live, pad, hwnd : remplacés par des faux dans les tests."""
         self.device = device
-        self.steering_model = self._load(STEERING_MODEL)
+        self.steering_model = self._load(steering_model)
         self.ahead_model = self._load(AHEAD_MODEL)
         self.analyzer = RoadAnalyzer(Calibration.load(calibration))
         self.frame_size = VisionConfig().frame_size

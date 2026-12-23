@@ -2,6 +2,8 @@
 
   uv run python play_rl_vitesse.py              # le RL
   uv run python play_rl_vitesse.py --rule       # la règle seule (écart 0) : la référence à battre
+  uv run python play_rl_vitesse.py --rule --plus 25                      # la règle, 25 km/h plus vite partout
+  uv run python play_rl_vitesse.py --rule --volant model_rapide.pth      # un autre modèle de direction
   uv run python play_rl_vitesse.py --km 6.5     # s'arrête après 6,5 km et donne le temps
 
 Entrée = pause, Échap = arrêt, F9 = signaler un choc vu à l'œil (pour vérifier la détection automatique).
@@ -17,6 +19,7 @@ import torch
 
 from rl.config import FRAME_TIME
 from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
+from rl.speed_game import STEERING_MODEL
 from rl.speed_policy import SpeedPolicy
 from rl.speed_trainer import ImageLog, NoControl, Stopped, drive, summarize
 from train_rl_vitesse import BEST_MODEL, countdown
@@ -28,11 +31,17 @@ def main():
     parser = argparse.ArgumentParser(description="Conduit avec le RL de vitesse et mesure le résultat")
     parser.add_argument("--model", default=BEST_MODEL)
     parser.add_argument("--rule", action="store_true", help="La règle seule, pour comparer")
+    parser.add_argument("--plus", type=float, default=0, help="Avec --rule : km/h ajoutés partout à la vitesse visée")
+    parser.add_argument("--volant", default=STEERING_MODEL, help="Modèle de direction")
     parser.add_argument("--km", type=float, default=0, help="S'arrêter après cette distance (0 : ne pas s'arrêter)")
     parser.add_argument("--route", default=ROUTE, help=f"Graine de la route choisie dans le jeu, notée dans le journal ({ROUTE})")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     args = parser.parse_args()
+    if args.plus and not args.rule:
+        parser.error("--plus va avec --rule")
+    if not os.path.exists(args.volant):
+        parser.error(f"{args.volant} n'existe pas")
 
     policy, config = SpeedPolicy(), SpeedConfig()
     if not args.rule:
@@ -43,9 +52,11 @@ def main():
         config = load_speed_config(saved["speed_config"])
 
     def choose(obs):
-        return (0.0 if args.rule else policy.act(torch.from_numpy(obs).unsqueeze(0), True)[0].item()), None
+        return (args.plus / config.offset_scale if args.rule else policy.act(torch.from_numpy(obs).unsqueeze(0), True)[0].item()), None
 
-    name = "règle seule" if args.rule else args.model
+    name = "règle seule" + (f" {args.plus:+.0f} km/h" if args.plus else "") if args.rule else args.model
+    if args.volant != STEERING_MODEL:
+        name += f", volant {args.volant}"
     monitor = None
     if args.sim:
         from rl.speed_sim import ToyWorld
@@ -62,7 +73,7 @@ def main():
 
             monitor = SpeedDashboard()
             monitor.status = f"Conduite : {name}"
-        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu"), F9Control()
+        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=args.volant), F9Control()
         countdown()
 
     print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")
@@ -74,7 +85,7 @@ def main():
     with open(path, "w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "shocks", "shock_loss",
-                         "reason", "f9", "route"])
+                         "reason", "f9", "route", "conducteur"])
         images = env.trace = ImageLog(path.replace(".csv", "_images.csv"), world.clock, control)
         try:
             for item in drive(env, choose, 10**9, control, print):
@@ -87,7 +98,7 @@ def main():
                                  round(info["target"], 1), round(info["offset"], 1), round(info["steering"], 3),
                                  round(info["ahead"], 3), round(info["brake"], 2), info["exits"],
                                  info["shocks"], round(info["shock_loss"], 1), info["reason"],
-                                 getattr(control, "seen", 0), args.route])
+                                 getattr(control, "seen", 0), args.route, name])
                 if info["shocks"]:
                     print(f"Choc détecté à {km:.2f} km ({info['shock_loss']:.0f} km/h perdus)")
                 if info["exits"]:

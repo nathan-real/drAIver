@@ -960,7 +960,7 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 - Clips rapides (Nathan) : les sessions de départ étaient calmes, le volant connaît mal la vitesse.
 - Apprendre la vitesse de Nathan à chaque endroit de la route, au lieu du moment où il freine (essai de l'étape 16, trop peu précis). Le RL partirait ensuite de cette vitesse.
 
-**Ce qui a été fait :** `recorder.py rapide` enregistre l'image, la manette et la vitesse estimée (`model_vitesse.pth`). Rond signale une erreur : `train.py` ignore 3 s avant et après. Ces clips pèseront 25 % des lots. Tests : `tests/test_recorder.py`.
+**Ce qui a été fait :** `recorder.py rapide` enregistre l'image, la manette et la vitesse estimée (`model_vitesse.pth`). Rond signale une erreur : `train.py` ignore 3 s avant et après. Ces clips pèsent 55 % des lots (25 % prévus au départ). Tests : `tests/test_recorder.py`.
 
 **Clip d'essai `run_20261223_202753` :** 68 s, 1 016 images correctes, 131 km/h en moyenne (estimation peu sûre au-dessus de 120). Le bouton rond reste à vérifier.
 
@@ -968,9 +968,29 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 
 **Cadrage, rappel de l'étape 10 :** les 8 sessions de conduite normale ont toutes l'ancien cadrage (capot 2 lignes plus haut sur 72, route plus large). Les clips de forêt, les clips rapides et le jeu pendant la conduite ont le nouveau. Effet sur les virages ratés : possible, pas encore mesuré.
 
+**Clips rapides de Nathan :** 7 clips, 37 min, 104 à 131 km/h de moyenne selon le clip, 14 erreurs signalées avec rond.
+
+**Quel mélange pour le volant ?** (hors du dépôt, 10 passages, une seule graine, chaque recette testée sur deux clips rapides jamais vus, A et B)
+
+| Part conduite / récupération / forêt / rapide | Rapide A | Rapide B | Conduite normale (A, B) | Récupération (A, B) |
+|---|---|---|---|---|
+| `model.pth` actuel | 0,043 | 0,060 | 0,032 | 0,118 |
+| 65 / 25 / 10 / 0 | 0,044 | 0,055 | 0,032 ; 0,032 | 0,133 ; 0,129 |
+| 40 / 25 / 10 / 25 | 0,032 | 0,043 | 0,034 ; 0,032 | 0,121 ; 0,115 |
+| **15 / 20 / 10 / 55** | **0,032** | **0,040** | 0,035 ; 0,034 | 0,119 ; 0,114 |
+| 0 / 25 / 10 / 65 | 0,033 | 0,041 | 0,097 ; 0,104 | 0,118 ; 0,119 |
+
+- `model.pth` tourne trop peu à haute vitesse : 69 % et 56 % du braquage de Nathan dans les virages serrés, contre 78 % et 65 % avec la recette retenue.
+- Sans aucun ancien clip, rien de gagné à haute vitesse et une erreur triplée sur l'ancien cadrage : refaire l'heure de conduite normale n'est pas nécessaire.
+- **Ligne du milieu** (question de Nathan : faut-il l'enlever ?) : effacée par ordinateur sur 40 % des images d'entraînement, aucun gain net (0,031 et 0,041 avec 55 % de rapide). L'erreur de `model.pth` ne change pas quand on l'efface : il ne semble pas s'appuyer dessus.
+
+**Peut-on apprendre la vitesse de Nathan ?** Réseau : une image -> sa vitesse 1 s plus tard, testé tour à tour sur 5 clips jamais vus. Erreur de 10,3 à 11,0 km/h sur quatre clips, contre 12,6 à 13,8 en répondant toujours la moyenne (16,5 contre 18,8 sur le cinquième) ; corrélation 0,37 à 0,56. Avec le braquage seul, réel et 0,5 s à l'avance : 0,24 à 0,35. Le signal existe, plus net que pour les freinages, mais reste partiel.
+
+**`model_rapide.pth`** : recette 15 / 20 / 10 / 55, `train.py --output model_rapide.pth` (courbe : `loss_rapide.png`). Erreur de test, ancien puis nouveau : clips rapides 0,054 -> 0,042 ; forêt 0,036 -> 0,030 ; récupération 0,118 -> 0,123 ; conduite normale 0,032 -> 0,036. À comparer dans le jeu avant de remplacer `model.pth`. `play_rl_vitesse.py` accepte `--volant` et `--plus` (règle plus rapide partout) pour comparer deux volants à la même vitesse visée.
+
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
-**Suite :** clip d'essai, 25 min de conduite rapide hors de `6a461b66`, réentraîner le volant et tester le modèle de vitesse sur des clips jamais vus, puis RL avec deux réglages (ligne droite et virage).
+**Suite :** chronos à +25 km/h avec les deux volants, puis modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).
 
 ---
 
