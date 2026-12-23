@@ -59,11 +59,21 @@ def keep_mask(rows):
     return keep
 
 
-def load_run(run_dir):
+def lead_labels(steering, keep, lead):
+    """Donne à chaque image le geste fait `lead` images plus tard. Les dernières images, sans réponse, sont retirées."""
+    if lead == 0:
+        return steering, keep
+    later = np.concatenate([steering[lead:], np.zeros(lead)])
+    kept = np.concatenate([keep[:-lead] & keep[lead:], np.zeros(lead, bool)])
+    return later, kept
+
+
+def load_run(run_dir, lead=0):
     with open(os.path.join(run_dir, "driving_log.csv"), newline="") as csv_file:
         rows = list(csv.DictReader(csv_file))
 
-    keep = keep_mask(rows)
+    steering = smooth(np.array([float(row["steering"]) for row in rows]))
+    steering, keep = lead_labels(steering, keep_mask(rows), lead)
     images = []
     for row in (row for row, kept in zip(rows, keep) if kept):
         image_path = os.path.join(run_dir, row["image_path"].replace("\\", "/"))
@@ -71,17 +81,16 @@ def load_run(run_dir):
         image = process_frame(cv2.imread(image_path))
         images.append(torch.from_numpy(image).permute(2, 0, 1))
 
-    steering = smooth(np.array([float(row["steering"]) for row in rows]))
     return images, steering[keep]
 
 
-def load_runs(runs):
+def load_runs(runs, lead=0):
     """Charge {catégorie: [dossiers]}. Retourne (images, directions, numéro de catégorie de chaque image)."""
     all_images, all_steering, all_groups = [], [], []
 
     for group, run_dirs in enumerate(runs.values()):
         for run_dir in run_dirs:
-            images, steering = load_run(run_dir)
+            images, steering = load_run(run_dir, lead)
             all_images += images
             all_steering.append(steering)
             all_groups += [group] * len(images)
@@ -192,7 +201,7 @@ def print_comparison(names, groups, old_errors, new_errors):
         print(f"{name:22s} {selected.sum():7d} {old} {new_errors[selected].mean():8.4f}")
 
 
-def save_plot(train_losses, val_losses, ymax=None):
+def save_plot(train_losses, val_losses, path=PLOT_PATH, ymax=None):
     epochs = range(1, len(train_losses) + 1)
     plt.plot(epochs, train_losses, label="Entraînement")
     plt.plot(epochs, val_losses, label="Test")
@@ -201,14 +210,17 @@ def save_plot(train_losses, val_losses, ymax=None):
     plt.title("Courbe d'apprentissage")
     plt.ylim(0, ymax)
     plt.legend()
-    plt.savefig(PLOT_PATH, dpi=150)
+    plt.savefig(path, dpi=150)
     plt.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description="Entraîne le modèle de direction.")
     parser.add_argument("--output", default=MODEL_PATH, help="Fichier du nouveau modèle, comparé à model.pth")
-    output = parser.parse_args().output
+    parser.add_argument("--lead", type=int, default=0,
+                        help="Apprend le geste fait N images plus tard (15 par seconde), pour compenser le retard")
+    args = parser.parse_args()
+    output = args.output
 
     random.seed(SEED)
     torch.manual_seed(SEED)
@@ -223,8 +235,8 @@ def main():
     shares = group_shares(names)
 
     print("Loading images...")
-    train_images, train_steering, train_groups = load_runs(train_runs)
-    val_images, val_steering, val_groups = load_runs(val_runs)
+    train_images, train_steering, train_groups = load_runs(train_runs, args.lead)
+    val_images, val_steering, val_groups = load_runs(val_runs, args.lead)
     train_weights = sample_weights(train_groups, shares)
     for group, (name, share) in enumerate(zip(names, shares)):
         count = (train_groups == group).sum().item()
@@ -270,10 +282,11 @@ def main():
 
         print(message)
 
-    save_plot(train_losses, val_losses)
+    plot = PLOT_PATH if output == MODEL_PATH else output.replace("model", "loss").replace(".pth", ".png")
+    save_plot(train_losses, val_losses, plot)
     model.load_state_dict(torch.load(output, map_location=device))  # Le meilleur, pas le dernier
     print_comparison(names, val_groups, old_errors, squared_errors(model, val_images, val_steering, device))
-    print(f"Best test loss: {best_val_loss:.4f}. Model: {output}, curve: {PLOT_PATH}.")
+    print(f"Best test loss: {best_val_loss:.4f}. Model: {output}, curve: {plot}.")
 
 
 if __name__ == "__main__":

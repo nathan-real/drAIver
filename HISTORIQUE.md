@@ -1000,6 +1000,18 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 - **Le nouveau volant ne règle pas le problème :** 8 chocs contre 10 sur un seul essai chacun, écart trop faible pour conclure. Sept des huit sont aux mêmes endroits qu'avec l'ancien.
 - **Où ça casse :** sur 18 chocs, 15 sorties du côté droit, dont 12 en tournant à gauche. Souvent, `model_virage.pth` annonce le virage 1 à 2 s avant, le volant ne monte que peu à peu (−0,3 à −0,5), et n'arrive à −0,8 ou −0,9 qu'une fois la voiture déjà trop à droite : il tourne trop tard et trop peu.
 
+**Deux corrections du volant préparées, pas encore essayées dans le jeu :**
+- `play_rl_vitesse.py --gain 1.25` : volant envoyé au jeu 25 % plus fort, sans changer la vitesse visée.
+- `train.py --lead 2` -> `model_rapide_avance.pth` : même recette, mais chaque image apprend le geste fait 2 images (0,13 s) plus tard.
+
+Sur un clip rapide jamais vu (`210705`), entrée de virage = 0,27 s après un volant presque droit, 0,27 s avant un braquage de plus de 0,6 :
+
+| Volant | Décalage avec Nathan | Braquage en entrée de virage (Nathan : 0,40) | Force en virage serré |
+|---|---|---|---|
+| `model.pth` | 1 image de retard | 0,28 | 62 % |
+| `model_rapide.pth` | 1 image de retard | 0,35 | 68 % |
+| `model_rapide_avance.pth` | aucun | 0,39 | 70 % |
+
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
 **Suite :** faire tourner le volant plus tôt et plus fort, puis modèle de vitesse de Nathan comme base, puis RL avec deux réglages (ligne droite et virage).

@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--rule", action="store_true", help="La règle seule, pour comparer")
     parser.add_argument("--plus", type=float, default=0, help="Avec --rule : km/h ajoutés partout à la vitesse visée")
     parser.add_argument("--volant", default=STEERING_MODEL, help="Modèle de direction")
+    parser.add_argument("--gain", type=float, default=1, help="Multiplie le volant : 1.25 = tourne 25 %% plus fort")
     parser.add_argument("--km", type=float, default=0, help="S'arrêter après cette distance (0 : ne pas s'arrêter)")
     parser.add_argument("--route", default=ROUTE, help=f"Graine de la route choisie dans le jeu, notée dans le journal ({ROUTE})")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
@@ -57,6 +58,8 @@ def main():
     name = "règle seule" + (f" {args.plus:+.0f} km/h" if args.plus else "") if args.rule else args.model
     if args.volant != STEERING_MODEL:
         name += f", volant {args.volant}"
+    if args.gain != 1:
+        name += f", gain {args.gain:g}"
     monitor = None
     if args.sim:
         from rl.speed_sim import ToyWorld
@@ -73,7 +76,8 @@ def main():
 
             monitor = SpeedDashboard()
             monitor.status = f"Conduite : {name}"
-        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=args.volant), F9Control()
+        world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=args.volant,
+                                   steering_gain=args.gain), F9Control()
         countdown()
 
     print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")

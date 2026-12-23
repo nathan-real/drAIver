@@ -72,8 +72,9 @@ class GameWorld:
     sleep = staticmethod(time.sleep)
 
     def __init__(self, device, live=None, pad=None, hwnd=None, calibration=CALIBRATION_PATH,
-                 steering_model=STEERING_MODEL):
-        """live, pad, hwnd : remplacés par des faux dans les tests."""
+                 steering_model=STEERING_MODEL, steering_gain=1.0):
+        """live, pad, hwnd : remplacés par des faux dans les tests.
+        steering_gain : multiplie le volant envoyé au jeu, sans changer celui que voient la règle et le journal."""
         self.device = device
         self.steering_model = self._load(steering_model)
         self.ahead_model = self._load(AHEAD_MODEL)
@@ -98,7 +99,8 @@ class GameWorld:
             pad = VirtualGamepad(config.respawn_mode, config.respawn_button, config.respawn_key)
             self.hwnd = fenetre_jeu.trouver_fenetre()
         self.live, self.pad = live, pad
-        self.send, self.neutral, self.respawn = pad.send, pad.neutral, pad.respawn
+        self.steering_gain = steering_gain
+        self.neutral, self.respawn = pad.neutral, pad.respawn
 
     def _load(self, path):
         model = SteeringNet().to(self.device)
@@ -110,6 +112,9 @@ class GameWorld:
         """(direction, 50 valeurs internes) : la description de la route juste avant les dernières couches."""
         inside = model.regressor[:6](model.features(image))
         return model.regressor[6:](inside), inside
+
+    def send(self, steering, gas, brake):
+        self.pad.send(min(max(steering * self.steering_gain, -1.0), 1.0), gas, brake)
 
     def read(self):
         frame = self.live.grab()

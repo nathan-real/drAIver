@@ -326,6 +326,22 @@ def test_grass_does_not_brake():
     assert slowed.step(50.0, 0.3, 0.0, True) == 50.0
 
 
+def test_steering_gain():
+    """Le gain change le volant envoyé au jeu, borné à 1, mais pas celui que mesure le programme."""
+    from rl.speed_game import GameWorld
+
+    sent = []
+
+    class Pad:
+        send = staticmethod(lambda *values: sent.append(values))
+        neutral = respawn = staticmethod(lambda: None)
+
+    world = GameWorld("cpu", live=object(), pad=Pad(), steering_gain=1.25)
+    world.send(0.4, 0.5, 0.0)
+    world.send(-0.9, 0.0, 0.3)
+    assert abs(sent[0][0] - 0.5) < 1e-9 and sent[0][1:] == (0.5, 0.0) and sent[1] == (-1.0, 0.0, 0.3)
+
+
 IMAGE = "settings/capture_capot_2026-12-19_1280x720.png"
 
 if __name__ == "__main__":

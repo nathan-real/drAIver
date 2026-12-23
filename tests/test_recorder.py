@@ -83,6 +83,14 @@ def test_normal_clip_unchanged():
     assert len(images) == len(steering) == len(rows)
 
 
+def test_lead():
+    """Avance de 2 images : la réponse vient de plus tard, et une erreur signalée retire aussi les images qui y mènent."""
+    keep = np.ones(8, bool)
+    keep[5] = False
+    later, kept = train.lead_labels(np.arange(8.0), keep, 2)
+    assert later[kept].tolist() == [2, 3, 4, 6] and np.flatnonzero(kept).tolist() == [0, 1, 2, 4]
+
+
 if __name__ == "__main__":
     start = os.getcwd()
     for name, test in list(globals().items()):
