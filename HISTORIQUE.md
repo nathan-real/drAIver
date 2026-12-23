@@ -1102,6 +1102,18 @@ En simulation, un trajet de 40 km par version :
 
 À vérifier dans le jeu : un chrono avec 105 / 70, puis le même avec le frein fort.
 
+**Résultat dans le jeu (6,5 km, `6a461b66`, volant `model_rapide.pth`, `--loin`) :**
+
+| Version | Temps | Vitesse | Chocs (F9) | Vitesse à l'entrée des virages | Un côté hors route |
+|---|---|---|---|---|---|
+| +25 partout (105 / 85) | 4 min 28 | 88 km/h | 7 | 88,5 km/h | 7,3 % |
+| **105 / 70** | **4 min 54** | 80 km/h | **1** | 77,7 km/h | 3,7 % |
+| **105 / 70, frein fort** | 5 min 04 | 78 km/h | **0** | 74,3 km/h | 5,5 % |
+
+Pour comparer : règle 80 / 60, 5 min 41 et 0 choc ; Nathan, 3 min 20. Ralentir dans les virages fait donc presque disparaître les chocs, pour 26 s de plus. Un seul essai par version : 1 choc contre 0 ne départage pas les deux freins.
+
+Nathan trouve le frein fort parfois excessif, et le journal le confirme : à chaque freinage, la voiture descend environ 5 km/h **sous** la vitesse visée (plus de 10 km/h dans 15 % des cas), alors que le frein progressif s'arrête environ 3 km/h au-dessus. La détection automatique signale aussi 4 chocs (105 / 70) et 3 (frein fort), presque tous non signalés par Nathan.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
