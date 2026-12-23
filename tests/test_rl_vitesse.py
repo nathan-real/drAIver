@@ -306,6 +306,26 @@ def test_game_world_matches_main():
     assert change == 0 and duration < 0.05
 
 
+def test_grass_does_not_brake():
+    """75 km/h sur la route, l'herbe fait croire à 113 : pas de coup de frein. Sur la route, la règle freine bien."""
+    from rl.speed_shock import RoadSpeed
+
+    def most_brake(off_road):
+        speed, rule, pedals, brakes = RoadSpeed(), TargetSpeedRule(80, 60), (0.3, 0.0), []
+        for i in range(40):
+            grass = 15 <= i < 30
+            kmh = speed.step(113.0 if grass else 75.0, *pedals, grass and off_road)
+            pedals = rule.pedals(0.0, 0.0, kmh)
+            brakes.append(pedals[1])
+        return max(brakes)
+
+    assert most_brake(off_road=True) == 0 and most_brake(off_road=False) > 0.3
+
+    slowed = RoadSpeed()  # Une vraie baisse hors route est acceptée tout de suite
+    slowed.step(90.0, 0.3, 0.0, False)
+    assert slowed.step(50.0, 0.3, 0.0, True) == 50.0
+
+
 IMAGE = "settings/capture_capot_2026-12-19_1280x720.png"
 
 if __name__ == "__main__":

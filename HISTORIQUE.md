@@ -942,6 +942,19 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 
 **Pourquoi l'IA ne relie pas vitesse et virage** (mises à jour 21 à 52, accidents dans les 4 s environ après une décision, en virage serré) : 7,6 % quand le hasard demande moins vite, 8,0 % quand il demande plus vite. Le hasard change chaque seconde : un virage entier n'est presque jamais pris plus lentement. La vitesse réelle compte pourtant : environ 5 % entre 75 et 95 km/h, 8,6 % entre 95 et 105, 35 % au-delà (37 cas seulement).
 
+**Chrono sur `6a461b66`** (F9 = choc vu par Nathan) :
+
+| IA | Temps | Vitesse moyenne | Écart moyen | Chocs F9 | Sorties longues |
+|---|---|---|---|---|---|
+| Plafond +30, chocs non punis | 4 min 30 | 87 km/h | +27 | 8 | 3 |
+| Chocs punis, mise à jour 41 | 4 min 30 | 87 km/h | +25 | 9 | 0 |
+
+- Punir les chocs n'a donc pas réduit leur nombre dans le jeu, contrairement à la simulation. Un seul chrono par IA : 8 ou 9, c'est pareil.
+- **Sept chocs sur neuf tombent aux mêmes endroits** que l'autre IA, à environ 100 m près (km 1,6 ; 1,9 ; 3,2 ; 3,3 ; 3,6 ; 4,7 ; 5,0). Souvent, le volant passe d'un côté à l'autre juste avant, vers 80 à 100 km/h.
+- Détection : 7 F9 sur 9 (certains à 2 ou 3 s d'écart), 3 alertes en trop. Moins bon que sur le trajet qui a servi au réglage (7 sur 8, une en trop).
+
+**Vitesse dans l'herbe corrigée** (`RoadSpeed`, `rl/speed_shock.py`) : hors route, la vitesse utilisée pour les pédales et les points ne peut plus dépasser celle que les pédales expliquent. Sur les deux chronos, environ 20 % des images freinées venaient de cette erreur. Le détecteur garde la vitesse brute : avec l'autre, il retrouve 11 chocs sur 17 au lieu de 14. Pas encore essayé dans le jeu.
+
 **Idées discutées :**
 - DAgger, écarté pour l'instant (Nathan) : reprendre la main une fois dehors n'apprend rien, et un choc est trop rapide pour réagir.
 - Clips rapides (Nathan) : les sessions de départ étaient calmes, le volant connaît mal la vitesse.
@@ -951,7 +964,7 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 
 **Limite connue :** `model.pth` ne voit qu'une image, donc pas sa vitesse. Si le même virage demande un autre braquage à haute vitesse, il apprendra une moyenne.
 
-**Suite :** clip d'essai, 25 min de conduite rapide hors de `6a461b66`, corriger la vitesse fausse dans l'herbe, réentraîner le volant et tester le modèle de vitesse sur des clips jamais vus, puis RL avec deux réglages (ligne droite et virage).
+**Suite :** clip d'essai, 25 min de conduite rapide hors de `6a461b66`, réentraîner le volant et tester le modèle de vitesse sur des clips jamais vus, puis RL avec deux réglages (ligne droite et virage).
 
 ---
 

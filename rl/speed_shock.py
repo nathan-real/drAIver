@@ -32,6 +32,30 @@ def speed_change(kmh, gas, brake):
     return rate * FRAME_TIME
 
 
+class RoadSpeed:
+    """Vitesse pour choisir les pédales. Hors route, l'estimation monte à tort (75 -> 113) et la règle freinait pour rien.
+
+    Hors route, et juste après, la vitesse ne peut donc pas dépasser celle que les pédales expliquent. Les baisses
+    restent acceptées : la voiture ralentit vraiment dans un choc. Le détecteur de chocs, lui, garde la vitesse brute :
+    avec celle-ci, il retrouve moins de chocs (11 au lieu de 14 sur les 17 signalés dans deux chronos)."""
+
+    HOLD = 4  # Images encore protégées après le retour : l'estimation porte sur les 0,2 s d'avant
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.speed, self.back = None, self.HOLD + 1
+
+    def step(self, kmh, gas, brake, off_road):
+        """gas, brake : pédales de l'image précédente."""
+        self.back = 0 if off_road else self.back + 1
+        if kmh is not None and self.speed is not None and self.back <= self.HOLD:
+            kmh = min(kmh, max(0.0, self.speed + speed_change(self.speed, gas, brake)))
+        self.speed = kmh
+        return kmh
+
+
 class ShockDetector:
     def __init__(self, share=0.12, lowest=7.0, highest=12.0, confirmed=2.0, big=10.0, violent=18.0):
         self.share, self.lowest, self.highest = share, lowest, highest  # Chute brutale : 12 % de la vitesse, 7 à 12 km/h

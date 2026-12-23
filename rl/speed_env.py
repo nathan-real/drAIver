@@ -19,11 +19,11 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from regle_vitesse import STOPPED_CHANGE
-from vitesse_visee import TargetSpeedRule
+from vitesse_visee import MAX_SPEED_RISE, TargetSpeedRule
 
 from .config import FRAME_TIME
 from .env import RespawnError
-from .speed_shock import ShockDetector
+from .speed_shock import RoadSpeed, ShockDetector
 
 N_FEATURES = 100  # Description de la route : 50 valeurs internes de model.pth + 50 de model_virage.pth
 HISTORY_LAGS = (0, 4, 8, 15)  # Images passées vues par l'IA : maintenant, ~0,25 s, ~0,5 s et 1 s avant
@@ -103,6 +103,8 @@ class SpeedEnv:
         self.config = config or SpeedConfig()
         self.rule = TargetSpeedRule(self.config.base_straight, self.config.base_turn)
         self.shocks = ShockDetector(self.config.shock_share, self.config.shock_floor, self.config.shock_min_loss)
+        self.road_speed = RoadSpeed()
+        self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.offset = 0.0
         self.lag_count = 0
         self.on_frame = None  # Fonction appelée à chaque image : lecture du clavier, journal
@@ -140,8 +142,15 @@ class SpeedEnv:
         """Attend l'image suivante, la mesure et choisit les pédales avec l'écart actuel."""
         self._wait_tick()
         r = self.world.read()
-        gas, brake = self.rule.pedals(r.steering, r.ahead, r.kmh, self.offset,
+        # Vitesse brute, sans les hausses impossibles : pour les chocs et le journal. Vitesse fiable : pour conduire
+        if r.kmh is None or self.raw_speed is None:
+            self.raw_speed = r.kmh
+        else:
+            self.raw_speed = min(r.kmh, self.raw_speed + MAX_SPEED_RISE * FRAME_TIME)
+        kmh = self.road_speed.step(self.raw_speed, *self.pedals, min(r.road_left, r.road_right) < 0.5)
+        gas, brake = self.rule.pedals(r.steering, r.ahead, kmh, self.offset,
                                       self.config.min_target, self.config.max_target)
+        self.pedals = (gas, brake)
         self.world.send(r.steering, gas, brake)
         speed = self.rule.speed if r.kmh is not None else 0.0  # Vitesse inconnue : pas de points
         self.history.append((speed / 100, r.steering, r.ahead, self.rule.target / 100))
@@ -180,6 +189,8 @@ class SpeedEnv:
             raise RespawnError(f"La voiture n'est pas revenue sur la route après {cfg.respawn_retries} essais.")
         self.rule.reset()
         self.shocks.reset()
+        self.road_speed.reset()
+        self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.offset = 0.0
         self.history.clear()
         self.frames_since_respawn = 0
@@ -232,7 +243,7 @@ class SpeedEnv:
                 self.one_off = self.both_off = 0
 
             out = self.both_off >= cfg.exit_both_frames or self.one_off >= cfg.exit_one_frames
-            lost = self.shocks.step(speed if r.kmh is not None else None, gas, brake, left_off or right_off)
+            lost = self.shocks.step(self.raw_speed, gas, brake, left_off or right_off)
             if lost and self.frames_since_respawn > cfg.grace_frames:
                 shocks += 1
                 shock_loss = max(shock_loss, lost)
@@ -269,7 +280,7 @@ class SpeedEnv:
                 self.last_shock_penalty = 0.0
             penalty += lost_points
             if self.trace is not None:
-                self.trace((speed, self.rule.target, gas, brake, r.steering, r.ahead, r.road_left, r.road_right, lost,
+                self.trace((self.raw_speed or 0.0, self.rule.target, gas, brake, r.steering, r.ahead, r.road_left, r.road_right, lost,
                             new_exits))
             if self.monitor is not None:
                 self.monitor.frame(r, speed, self.rule.target, self.offset, gas, brake,
