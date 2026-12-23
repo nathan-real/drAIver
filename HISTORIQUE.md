@@ -1114,6 +1114,22 @@ Pour comparer : règle 80 / 60, 5 min 41 et 0 choc ; Nathan, 3 min 20. Ralentir 
 
 Nathan trouve le frein fort parfois excessif, et le journal le confirme : à chaque freinage, la voiture descend environ 5 km/h **sous** la vitesse visée (plus de 10 km/h dans 15 % des cas), alors que le frein progressif s'arrête environ 3 km/h au-dessus. La détection automatique signale aussi 4 chocs (105 / 70) et 3 (frein fort), presque tous non signalés par Nathan.
 
+**Suite : frein adouci et RL sur la base 105 / 70.**
+- **Frein fort adouci** : 0,8 dès 7 km/h de trop, relâché à 5 (avant : 1,0, dès 5, relâché à 2). Pas encore essayé dans le jeu.
+- **Frottements** : Nathan a vu de petits frottements qu'il ne considère pas comme des chocs. La vitesse perdue ne permet pas de les séparer : 10 à 29 km/h pour la plupart des chocs signalés avec F9, 9 à 37 pour les détections non signalées. La punition ne change donc pas (−15 pour les plus petites pertes).
+- **RL** : `train_rl_vitesse.py` part maintenant de 105 / 70, frein fort, `--loin` et `model_rapide.pth`. Un seul réglage, écart de −30 à +30 km/h.
+
+En simulation (virage annoncé ~1,5 s avant, 40 min simulées par mesure, 60 mises à jour) :
+
+| Version | Vitesse | Chocs par 10 min | Score |
+|---|---|---|---|
+| Règle 105 / 70, −10 partout | 67 km/h | 0 | 0,67 |
+| Règle 105 / 70 | 75 km/h | 3,5 | 0,64 |
+| Règle 105 / 70, +10 partout | 79 km/h | 16,7 | 0,16 |
+| **RL, 3 graines** | **80 à 84 km/h** | **0,7 à 1,2** | **0,77 à 0,81** |
+
+Le RL va plus vite que la règle et tape moins : il apprend donc où accélérer, ce qu'un écart fixe ne peut pas faire. Dans ce monde simulé, la difficulté d'un virage est visible, ce qui n'est pas garanti dans le jeu.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1123,8 +1139,8 @@ Nathan trouve le frein fort parfois excessif, et le journal le confirme : à cha
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
-  1. faire vraiment baisser la vitesse à l'entrée des virages serrés (l'annonce lointaine seule ne suffit pas, étape 25) ;
-  2. ensuite seulement, relancer un RL de vitesse ; puis autres cartes, météo et heures ;
+  1. vérifier le frein adouci avec un chrono en 105 / 70 (étape 25 : 4 min 54 et 1 choc, ou 5 min 04 et 0 choc avec le frein à fond) ;
+  2. longue session de RL de vitesse à partir de cette base ; puis autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.

@@ -36,7 +36,7 @@ def main():
     parser.add_argument("--plus", type=float, default=0, help="Avec --rule : km/h ajoutés partout à la vitesse visée")
     parser.add_argument("--droite", type=float, help="Avec --rule : vitesse visée en ligne droite, en km/h")
     parser.add_argument("--virage", type=float, help="Avec --rule : vitesse visée en virage serré, en km/h")
-    parser.add_argument("--frein-fort", action="store_true", help="Avec --rule : freiner à fond, dès 5 km/h de trop")
+    parser.add_argument("--frein-fort", action="store_true", help="Avec --rule : freiner à 0,8 dès 7 km/h de trop")
     parser.add_argument("--volant", help=f"Modèle de direction (défaut : {STEERING_MODEL}, ou celui avec lequel l'IA a appris)")
     parser.add_argument("--gain", type=float, default=1, help="Multiplie le volant : 1.25 = tourne 25 %% plus fort")
     parser.add_argument("--loin", action="store_true",

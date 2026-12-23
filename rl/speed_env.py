@@ -61,10 +61,12 @@ class SpeedConfig:
     # Modèles supervisés utilisés, enregistrés avec l'IA : elle doit conduire avec ceux de son entraînement
     steering_model: str = "model.pth"
     far_model: str = ""  # model_virage_loin.pth : annonce jusqu'à 1,5 s
-    # Frein fort : à fond, comme Nathan (il freine à 1,0 ; la règle, le plus souvent vers 0,5)
+    # Frein fort (Nathan freine à 1,0 ; la règle, le plus souvent vers 0,5). À 1,0, relâché à 2 km/h de trop, la voiture
+    # descendait ~5 km/h sous la vitesse visée : le frein agit encore un peu après (HISTORIQUE, étape 25)
     strong_brake: bool = False
-    strong_brake_over: float = 5.0  # km/h de trop pour commencer à freiner...
-    strong_brake_until: float = 2.0  # ... et pour relâcher
+    strong_brake_force: float = 0.8
+    strong_brake_over: float = 7.0  # km/h de trop pour commencer à freiner...
+    strong_brake_until: float = 5.0  # ... et pour relâcher
 
     # Coût d'une sortie, en points (1 = 100 km/h pendant ~0,5 s). À 30, rouler 10 km/h plus vite ne vaut le coup que si cela
     # provoque moins d'une sortie toutes les ~2,5 min
@@ -180,7 +182,7 @@ class SpeedEnv:
             limit = self.config.strong_brake_until if self.braking else self.config.strong_brake_over
             self.braking = self.rule.speed - self.rule.target > limit
             if self.braking:
-                gas, brake = 0.0, 1.0
+                gas, brake = 0.0, self.config.strong_brake_force
             elif brake:  # Entre les deux seuils : on lève seulement le pied
                 gas, brake = 0.0, 0.0
         self.pedals = (gas, brake)

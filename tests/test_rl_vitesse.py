@@ -368,7 +368,7 @@ def test_far_turn():
 
 
 def test_strong_brake():
-    """Frein à fond dès 5 km/h de trop, relâché à 2 km/h ; sans l'option, le frein reste progressif."""
+    """Frein à 0,8 dès 7 km/h de trop, relâché à 5 km/h ; sans l'option, le frein reste progressif."""
 
     class Car(FixedWorld):
         def read(self):
@@ -384,8 +384,8 @@ def test_strong_brake():
             out.append(env._frame()[2:])
         return out
 
-    speeds = (90.0, 86.0, 83.0, 81.0, 83.0, 86.0)
-    assert [brake for _, brake in pedals(True, speeds)] == [1.0, 1.0, 1.0, 0.0, 0.0, 1.0]
+    speeds = (90.0, 86.0, 84.0, 86.0, 88.0)
+    assert [brake for _, brake in pedals(True, speeds)] == [0.8, 0.8, 0.0, 0.0, 0.8]
     assert max(brake for _, brake in pedals(False, speeds)) < 0.5
     assert all(gas == 0 for gas, brake in pedals(True, speeds) if brake)
 

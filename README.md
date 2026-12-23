@@ -598,7 +598,7 @@ uv run python play_rl_vitesse.py --km 6.5 --rule                        # la rè
 uv run python play_rl_vitesse.py --km 6.5 --rule --droite 105 --virage 70 --loin --frein-fort --volant model_rapide.pth
 ```
 
-Avec `--rule` : `--droite` et `--virage` règlent les deux vitesses visées, `--frein-fort` freine à fond dès 5 km/h de trop, `--loin` annonce les virages jusqu'à 1,5 s avant (étape 25).
+Avec `--rule` : `--droite` et `--virage` règlent les deux vitesses visées, `--frein-fort` freine à 0,8 dès 7 km/h de trop, `--loin` annonce les virages jusqu'à 1,5 s avant (étape 25).
 
 Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix de l'IA, vitesse, chocs, sorties. `--sans-suivi` la retire.
 

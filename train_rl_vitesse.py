@@ -1,6 +1,6 @@
 """RL de vitesse : l'IA apprend à quelle vitesse prendre chaque portion de route. model.pth garde le volant.
 
-Départ : la règle de --target-speed (80 / 60 km/h, aucune sortie). L'IA apprend à s'en écarter pour rouler plus vite
+Départ : la règle à 105 / 70 km/h avec le frein fort (0 ou 1 choc sur 6,5 km, étape 25). L'IA apprend à s'en écarter pour rouler plus vite
 sans sortir. Option --deux-reglages : un écart pour les lignes droites, un pour les virages, gardé pendant toute la
 portion (moins bon en simulation : HISTORIQUE, étape 25).
 Détails dans rl/speed_env.py.
@@ -27,6 +27,8 @@ from rl.speed_trainer import speed_ppo_config, train
 BEST_MODEL = "model_rl_vitesse.pth"
 STEERING = "model_rapide.pth"  # Volant entraîné avec les clips rapides (HISTORIQUE, étape 24)
 
+BASE_STRAIGHT, BASE_TURN = 105.0, 70.0  # Vitesses visées par la règle de départ
+
 
 def countdown():
     print("Cliquez sur le jeu, voiture sur la route, compteur caché (U).")
@@ -40,7 +42,7 @@ def main():
     parser = argparse.ArgumentParser(description="RL de vitesse, volant bloqué")
     parser.add_argument("--resume", help="latest.pt d'une session à continuer")
     parser.add_argument("--updates", type=int, default=80, help="Nombre total de mises à jour (~4 min 30 chacune)")
-    parser.add_argument("--max-offset", type=float, help="Écart maximal avec la règle, en km/h (défaut : 50, ou celui "
+    parser.add_argument("--max-offset", type=float, help="Écart maximal avec la règle, en km/h (défaut : 30, ou celui "
                         "de la session reprise)")
     parser.add_argument("--output", default=None, help=f"Meilleur modèle (défaut : {BEST_MODEL}, rien avec --sim)")
     parser.add_argument("--deux-reglages", action="store_true",
@@ -52,7 +54,8 @@ def main():
 
     torch.manual_seed(args.seed)
     checkpoint = None
-    config = SpeedConfig(two_settings=args.deux_reglages, steering_model=STEERING, far_model=virage_loin.MODEL_PATH)
+    config = SpeedConfig(two_settings=args.deux_reglages, steering_model=STEERING, far_model=virage_loin.MODEL_PATH,
+                         base_straight=BASE_STRAIGHT, base_turn=BASE_TURN, max_offset=30.0, strong_brake=True)
     if args.resume:
         checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
         if checkpoint.get("kind") != "vitesse":
