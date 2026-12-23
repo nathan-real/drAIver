@@ -69,20 +69,20 @@ def test_short_bite_and_recovery():
 def test_shock_detector():
     from rl.speed_shock import ShockDetector
 
-    def shocks(speeds, off=(), brake=0.0):
+    def shocks(speeds, off=(), gas=0.35, brake=0.0):
         detector = ShockDetector()
-        found = [detector.step(v, 0.2, brake, i in off) for i, v in enumerate(speeds)]
+        found = [detector.step(v, gas, brake, i in off) for i, v in enumerate(speeds)]
         return [x for x in found if x]
 
     hit, edge = [90] * 40 + [80, 65] + [60] * 40, range(38, 43)
-    assert len(shocks(hit, edge)) == 1 and 20 < shocks(hit, edge)[0] <= 30
-    slow = [65] * 40 + [60] + [55] * 40
-    assert len(shocks(slow, edge)) == 1  # Petit choc à basse vitesse, sous 12 km/h perdus
-    assert not shocks([v + 35 for v in slow], edge)  # La même perte à 100 km/h : pas un choc
+    assert len(shocks(hit, edge)) == 1 and 20 < shocks(hit, edge)[0] <= 31
+    assert len(shocks([65] * 40 + [60] + [55] * 40, edge)) == 1  # Petit choc à basse vitesse
     assert not shocks(hit)  # Jamais hors route : pas une barrière
     assert not shocks([90] * 40 + [88] * 40, edge)  # Herbe, sans perte de vitesse
-    assert not shocks([90] * 40 + [120] * 4 + [90] * 40, range(38, 60))  # Vitesse mal estimée dans l'herbe
-    assert not shocks([90] * 40 + [90 - 1.9 * i for i in range(20)], range(90), 0.9)  # Gros coup de frein
+    # Vitesse mal estimée dans l'herbe : trop haute (53 -> 83 -> 57), puis trop basse (69 -> 57 -> 71)
+    assert not shocks([53] * 40 + [63, 73, 83, 80, 80, 80, 75, 69, 58] + [57] * 40, range(39, 49))
+    assert not shocks([69] * 40 + [65, 60, 57, 57, 57, 63, 67] + [71] * 40, range(40, 46))
+    assert not shocks([90] * 40 + [90 - 1.9 * i for i in range(20)], range(38, 70), 0.0, 0.9)  # Gros coup de frein
 
 
 class ShockWorld(FixedWorld):
@@ -107,6 +107,18 @@ def test_shock_penalty():
     # Un choc qui finit en sortie ne coûte pas deux fois
     results = run(ShockWorld(True), 15)
     assert sum(r[3]["exits"] for r in results) == 1 and abs(sum(r[3]["penalty"] for r in results) - 30) < 1e-6
+
+
+def test_exit_then_shock_is_paid_once():
+    class LongExit(FixedWorld):
+        def read(self):
+            r = super().read()
+            r.kmh = 80.0 if self.reads < 82 else 55.0
+            return r
+
+    results = run(LongExit(lambda i: (0.0, 0.0) if 80 <= i < 115 else (1.0, 1.0)), 12)
+    assert sum(r[3]["exits"] for r in results) == 1 and sum(r[3]["shocks"] for r in results) == 1
+    assert abs(sum(r[3]["penalty"] for r in results) - 30) < 1e-6
 
 
 def test_old_models_keep_their_rules():

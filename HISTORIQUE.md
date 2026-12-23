@@ -925,6 +925,12 @@ L'essentiel du progrès vient de la punition des chocs. En simulation, les choix
 - Des chocs et des passages dans l'herbe étaient punis comme des sorties. Une sortie demande maintenant **2 s des deux côtés ou 3 s d'un seul** (avant : 1 s et 2 s).
 - F9 marche aussi pendant l'entraînement, et chaque session écrit un journal image par image (`images.csv`).
 
+**Deuxième session arrêtée** (`vitesse_20261223_141827`, échauffement) : 7 chocs comptés en 11 min, alors que Nathan n'en a vu qu'un. Dans l'herbe, la vitesse estimée se trompe dans les deux sens (53 → 83 → 57, 69 → 57 → 71), et le seuil abaissé rendait ces erreurs visibles.
+
+- Le détecteur juge maintenant **tout le passage hors route** : vitesse sur la route avant, moins vitesse sur la route après, moins l'effet des pédales. Une chute brutale doit être confirmée par cette perte (2 km/h ou plus). Une perte de 10 km/h, ou une chute de 18, suffit seule.
+- Sur les mêmes trajets : 7 F9 sur 8 et une alerte en trop au chrono ; un seul choc dans la session arrêtée (heure non notée par Nathan, donc à confirmer).
+- Le choc est annoncé ~0,5 s après le retour sur la route. Réglé sur ces trajets : à vérifier sur la prochaine session.
+
 **Décision / suite :** repartir de zéro sur `210b05da` ; les anciennes sessions ne peuvent pas être reprises. Référence à battre pour la nouvelle IA : 4 min 32 et 8 chocs.
 
 ## Où en est le projet

@@ -51,7 +51,8 @@ class SpeedConfig:
 
     # Choc contre une barrière : 15 points jusqu'à `shock_min_loss` km/h perdus, 40 à partir de `shock_max_loss`.
     # Compté dès `shock_share` de la vitesse perdue, entre `shock_floor` et `shock_min_loss` km/h.
-    # Seuil vérifié dans le jeu le 23/12/2026 : 7 des 8 chocs signalés avec F9, 2 alertes en trop.
+    # Seuil vérifié dans le jeu le 23/12/2026 : 7 des 8 chocs signalés avec F9, une alerte en trop.
+    shock_rules: int = 2  # Version de rl/speed_shock.py : une session ne reprend pas avec une autre version
     shock_share: float = 0.12
     shock_floor: float = 7.0
     shock_min_loss: float = 12.0
@@ -184,7 +185,7 @@ class SpeedEnv:
         self.frames_since_respawn = 0
         self.one_off = self.both_off = self.still = 0
         self.exit_counted = False
-        self.since_shock, self.last_shock_penalty = 10**6, 0.0
+        self.since_shock, self.since_exit, self.last_shock_penalty = 10**6, 10**6, 0.0
         self._frame()
         return self.observation()
 
@@ -235,9 +236,12 @@ class SpeedEnv:
             if lost and self.frames_since_respawn > cfg.grace_frames:
                 shocks += 1
                 shock_loss = max(shock_loss, lost)
-                lost_points += self.shock_penalty(lost)
+                # Sortie déjà payée pendant le même accident : seulement le complément
+                paid = cfg.exit_penalty if self.since_exit <= cfg.respawn_frames else 0.0
+                lost_points += max(0.0, self.shock_penalty(lost) - paid)
                 self.since_shock = 0
             self.since_shock += 1
+            self.since_exit += 1
 
             if out and not self.exit_counted:
                 new_exits += 1
@@ -260,6 +264,7 @@ class SpeedEnv:
             if lost_points:
                 self.last_shock_penalty = lost_points
             if new_exits:
+                self.since_exit = 0
                 lost_points += max(0.0, cfg.exit_penalty * new_exits - max(recent, lost_points))
                 self.last_shock_penalty = 0.0
             penalty += lost_points

@@ -50,7 +50,7 @@ def main():
         checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False)
         if checkpoint.get("kind") != "vitesse":
             raise SystemExit("Cette session n'est pas un RL de vitesse (ancien RL : archives/premier_rl/train_rl.py).")
-        if "shock_share" not in checkpoint["speed_config"]:
+        if checkpoint["speed_config"].get("shock_rules") != SpeedConfig().shock_rules:
             raise SystemExit("Cette session date d'avant les réglages actuels des chocs : ses règles sont différentes, "
                              "il faut repartir de zéro (sans --resume).")
         config = load_speed_config(checkpoint["speed_config"])  # Les règles de la session ne changent pas en route
