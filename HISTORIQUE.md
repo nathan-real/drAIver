@@ -61,7 +61,7 @@ Objectifs par priorité :
 | 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (7 F9 sur 8 dans le jeu) ; en simulation, bien moins de chocs à vitesse proche. Entraînement à relancer |
 | 24 | 23/12/2026 | Apprendre de la conduite rapide de Nathan | Session de RL arrêtée à la mise à jour 74 (~90 km/h, mais score plafonné et même écart partout) ; `recorder.py rapide` enregistre images, manette et vitesse |
 | 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
-| 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chrono : 4 min 27 et 10 chocs, route d'entraînement trop facile |
+| 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chrono : 4 min 27 et 10 chocs sur `6a461b66`, un tronçon inhabituellement difficile |
 
 ---
 
@@ -1170,6 +1170,18 @@ Sur la route d'entraînement, accélérer partout était donc rentable ; sur la 
 
 **Suite :** comprendre ce qui rend la route d'entraînement plus facile (réglages du jeu ou tracé), puis s'entraîner sur des routes plus variées, sans jamais utiliser `6a461b66`.
 
+**Correction (24/12), sur une remarque de Nathan :** la conclusion « route d'entraînement trop facile » ne tient pas telle quelle. Les routes sont procédurales, les réglages identiques, et la nuit a couvert 546 km. Découpée en morceaux de 6,5 km, elle donne (chocs détectés automatiquement) :
+
+| Morceaux de 6,5 km | Vitesse | Chocs détectés |
+|---|---|---|
+| Entraînement, mises à jour 1 à 10 (9 morceaux) | ~80 km/h | 3,6 en moyenne, 6 au maximum |
+| Entraînement, mises à jour 21 à 80 (65 morceaux) | ~92 | 3,0 en moyenne, **8 au maximum** |
+| Chrono de l'IA sur `6a461b66` | 88 | **12** |
+
+C'est donc plutôt **le départ de `6a461b66` qui est inhabituellement difficile à cette vitesse** : aucun morceau de la nuit n'est aussi mauvais. En moyenne sur la nuit, l'IA va plus vite que la règle sans plus de chocs détectés. Tous nos chronos viennent de ces mêmes 6,5 km : ils ne suffisent pas pour juger une version.
+
+**Suite :** comparer la règle 105 / 70 et l'IA sur une deuxième route jamais vue, avant tout nouvel entraînement.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1180,7 +1192,7 @@ Sur la route d'entraînement, accélérer partout était donc rentable ; sur la 
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. entraîner le RL sur des routes plus variées et plus difficiles (étape 26) ; ensuite autres cartes, météo et heures ;
+  2. comparer la règle et l'IA sur une deuxième route de mesure (étape 26) ; ensuite autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
