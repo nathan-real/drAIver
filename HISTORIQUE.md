@@ -1195,6 +1195,12 @@ L'IA gagne 1 min 17, mais tape environ une fois par kilomètre. L'idée que seul
 
 **Suite proposée :** 1) chrono de la règle 120 / 70, pour savoir si on peut accélérer hors des virages serrés sans choc ; 2) si oui, RL avec un écart limité dans les virages serrés et libre en ligne droite. Juger toute version sur les deux routes de mesure, pas sur les chiffres de l'entraînement.
 
+**Chrono de la règle 120 / 70 (`fcd12842`, 13 km) :** 9 min 39, 81 km/h, **1 choc signalé** (7 détectés, contre 2 à 105 / 70), score 0,68 contre 0,77. Seulement 13 s gagnées : la route n'a presque pas de longues lignes droites, et la vitesse visée n'atteint son plafond que 1,5 % du temps. **On garde 105 / 70.**
+
+Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée droite, à ~97 km/h, il tourne légèrement à droite (0,1 à 0,2) pendant environ 1 s ; la voiture mord à droite ; il corrige à gauche jusqu'à −0,7 en étant hors route, puis à droite (0,8), et la voiture finit contre la barrière de gauche. La vitesse visée n'est pas la cause directe.
+
+**Suite proposée :** améliorer d'abord le volant (écarts sans raison et retour sur la route à 80-100 km/h, avec de nouveaux clips de récupération), puis le RL avec un écart limité dans les virages serrés, puisqu'il dépend du volant.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1205,7 +1211,7 @@ L'IA gagne 1 min 17, mais tape environ une fois par kilomètre. L'idée que seul
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. chrono de la règle 120 / 70, puis RL avec un écart limité dans les virages serrés (étape 26) ; ensuite autres cartes, météo et heures ;
+  2. améliorer le retour sur la route du volant à 80-100 km/h, puis RL avec un écart limité dans les virages serrés (étape 26) ; ensuite autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
