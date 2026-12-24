@@ -12,6 +12,8 @@ Ce qui ne sert plus à faire conduire la voiture, gardé pour le rapport et pour
 | `modeles/model_rl_vitesse_plafond50.pth` | RL de vitesse limité à +50 km/h, mise à jour 160 | Fin de la première longue session | 22 |
 | `modeles/model_rl_vitesse_chocs.pth` | RL de vitesse avec chocs punis, mise à jour 41 de la session `143418` | Pas mieux que le plafond à +30 au chrono | 24 |
 | `modeles/courbe_rl_vitesse.png` | Courbes de cette session | Pour le rapport | 22 |
+| `modeles/model_rl_vitesse_105_70.pth` | IA de vitesse de la nuit du 24/12, base 105 / 70 | Copie de sauvegarde, chrono à faire | 26 |
+| `modeles/courbe_rl_vitesse_105_70.png` | Courbes de cette session | Pour le rapport | 26 |
 | `premier_rl/train_rl.py`, `play_rl.py` | Premier RL : direction et frein appris ensemble | Échec, remplacé par `train_rl_vitesse.py` | 8 à 18 |
 | `premier_rl/RECAP_RL.txt` | Description technique de ce premier RL | Ne décrit pas le RL de vitesse | 8 à 18 |
 
