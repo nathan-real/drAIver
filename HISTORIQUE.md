@@ -1201,6 +1201,8 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 
 **Suite proposée :** améliorer d'abord le volant (écarts sans raison et retour sur la route à 80-100 km/h, avec de nouveaux clips de récupération), puis le RL avec un écart limité dans les virages serrés, puisqu'il dépend du volant.
 
+**Enregistreur des retours à vitesse élevée :** nouvelle catégorie `recorder.py retour` (`dataset/retour`). Par rapport à `recuperation` : vitesse enregistrée, départ sans attendre les bips, côté du retour compté, et rond pour écarter un retour raté. Testé sans le jeu. `train.py` ne lit pas encore ces clips : leur poids sera choisi en comparant plusieurs entraînements.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*

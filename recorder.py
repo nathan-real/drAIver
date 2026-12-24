@@ -3,16 +3,18 @@
 Lancer d'abord : uv run python lancer_jeu.py
 
   uv run python recorder.py               # demande la catégorie des clips
-  uv run python recorder.py foret         # ou : recuperation, pont, rapide
+  uv run python recorder.py foret         # ou : recuperation, pont, rapide, retour
 
-Chaque catégorie a son dossier et son poids dans l'entraînement (voir CATEGORIES dans train.py) :
+Chaque catégorie a son dossier, et son poids dans l'entraînement (voir CATEGORIES dans train.py ; « retour » n'y est pas encore) :
   - recuperation : seulement le RETOUR sur la route, voiture placée au bord ou dans l'herbe ;
   - foret, pont  : conduite normale dans ces endroits ;
   - rapide       : conduite rapide et propre. La vitesse estimée à l'image (model_vitesse.pth) est aussi enregistrée,
-                   colonne « kmh », donc le compteur du jeu doit rester CACHÉ (touche U).
+                   colonne « kmh », donc le compteur du jeu doit rester CACHÉ (touche U) ;
+  - retour       : comme recuperation, mais vers 80 à 100 km/h, avec la vitesse. Clips de 3 à 5 s. Compteur CACHÉ aussi.
 
 Carré : démarrer / arrêter un clip. Ctrl+C : quitter.
 Rond (rapide) : signaler un choc ou une erreur. train.py ignore les images autour de ce moment.
+Rond (retour) : retour raté. Le clip s'arrête et va dans dataset/retour/rates, que l'entraînement ne lit pas.
 Bips : deux aigus = départ, un long grave = arrêt, trois aigus rapides = une fenêtre recouvre le jeu
 (la capture copie l'écran : le clip est arrêté, et ce qui a déjà été enregistré est gardé).
 """
@@ -20,6 +22,7 @@ Bips : deux aigus = départ, un long grave = arrêt, trois aigus rapides = une f
 import argparse
 import csv
 import os
+import threading
 import time
 import winsound
 from datetime import datetime
@@ -35,9 +38,12 @@ TARGET_SIZE = (128, 72)
 SQUARE_BUTTON = 2  # Carré sur une manette PS4
 CIRCLE_BUTTON = 1  # Rond
 FAST = "rapide"
+RETURN = "retour"
+WITH_SPEED = (FAST, RETURN)  # Catégories où la vitesse estimée est enregistrée
+FAILED_DIR = "rates"  # Retours ratés, dans dataset/retour
 
-# Catégorie -> dossier du dataset (les mêmes que dans train.py)
-CATEGORY_DIRS = {"recuperation": "recovery", "foret": "foret", "pont": "pont", FAST: "rapide"}
+# Catégorie -> dossier du dataset
+CATEGORY_DIRS = {"recuperation": "recovery", "foret": "foret", "pont": "pont", FAST: "rapide", RETURN: "retour"}
 
 
 def choose_category():
@@ -68,16 +74,19 @@ class Clip:
         self.csv_path = os.path.join(self.base_dir, "driving_log.csv")
         self.csv_file = open(self.csv_path, "w", newline="")
         self.writer = csv.writer(self.csv_file)
-        self.fast = category == FAST
+        self.fast, self.returning = category in WITH_SPEED, category == RETURN
         self.writer.writerow(["image_path", "steering", "throttle", "brake"] + ["t", "kmh", "erreur"] * self.fast)
         self.frame_count = 0
         self.start = time.perf_counter()
         self.speeds, self.mistakes = [], 0
+        self.first_steering = []  # Volant pendant la 1re seconde : le côté d'où l'on revient
 
     def add(self, img_bgr, steering, throttle, brake, kmh=None, mistake=False):
         img_final = cv2.resize(img_bgr, TARGET_SIZE, interpolation=cv2.INTER_LINEAR)
         img_filename = f"{self.frame_count:05d}.jpg"
         cv2.imwrite(os.path.join(self.img_dir, img_filename), img_final)
+        if len(self.first_steering) < TARGET_FPS:
+            self.first_steering.append(steering)
         row = [os.path.join("img", img_filename), steering, throttle, brake]
         if self.fast:
             row += [f"{time.perf_counter() - self.start:.3f}", "" if kmh is None else f"{kmh:.1f}", int(mistake)]
@@ -97,11 +106,25 @@ class Clip:
             print("Clip vide : rien n'est gardé.")
             return False
         print(f"Clip enregistré : {self.frame_count} images dans {self.base_dir}.")
-        if self.fast:
+        if self.returning:
+            speed = f"{self.speeds[0]:.0f} km/h" if self.speeds else "vitesse inconnue"
+            print(f"  {self.frame_count / TARGET_FPS:.1f} s, départ à {speed}, retour depuis la {self.side()}.")
+        elif self.fast:
             known = len(self.speeds) / self.frame_count
             mean = sum(self.speeds) / max(len(self.speeds), 1)
             print(f"  Vitesse : {mean:.0f} km/h en moyenne, connue sur {known:.0%} des images. Erreurs signalées : {self.mistakes}")
         return True
+
+    def side(self):
+        # On braque à droite (positif) pour revenir de la gauche
+        return "gauche" if sum(self.first_steering) > 0 else "droite"
+
+    def reject(self):
+        """Retour raté : le clip est gardé à part, hors des dossiers lus par l'entraînement."""
+        folder = os.path.join(os.path.dirname(self.base_dir), FAILED_DIR)
+        os.makedirs(folder, exist_ok=True)
+        os.rename(self.base_dir, os.path.join(folder, os.path.basename(self.base_dir)))
+        print("  Retour raté (rond) : clip mis à part, il ne compte pas.")
 
 
 def beep_start():
@@ -140,6 +163,7 @@ def record(joystick, capture, category):
     """Boucle d'enregistrement, jusqu'à Ctrl+C. Retourne le nombre de clips enregistrés."""
     clip = None
     clip_count = 0
+    sides = {"gauche": 0, "droite": 0}
     square_was_pressed = circle_was_pressed = False
 
     try:
@@ -151,7 +175,11 @@ def record(joystick, capture, category):
             square_pressed = bool(joystick.get_button(SQUARE_BUTTON))
             if square_pressed and not square_was_pressed:
                 if clip is not None:
-                    clip_count += clip.close()
+                    if clip.close():
+                        clip_count += 1
+                        if category == RETURN:
+                            sides[clip.side()] += 1
+                            print(f"  Total : {sides['gauche']} depuis la gauche, {sides['droite']} depuis la droite.")
                     clip = None
                     beep_stop()
                 else:
@@ -162,14 +190,23 @@ def record(joystick, capture, category):
                     else:
                         clip = Clip(category)
                         print(f"Enregistrement du clip {clip_count + 1} ({category})...")
-                        beep_start()
+                        if category == RETURN:  # Sans attendre les bips : le retour commence tout de suite
+                            threading.Thread(target=beep_start, daemon=True).start()
+                        else:
+                            beep_start()
             square_was_pressed = square_pressed
 
             # À chaque tour, même hors clip : la vitesse est une médiane sur les derniers appels
-            kmh = capture.speed() if category == FAST else None
-            circle_pressed = category == FAST and bool(joystick.get_button(CIRCLE_BUTTON))
+            kmh = capture.speed() if category in WITH_SPEED else None
+            circle_pressed = category in WITH_SPEED and bool(joystick.get_button(CIRCLE_BUTTON))
             mistake = circle_pressed and not circle_was_pressed
             circle_was_pressed = circle_pressed
+
+            if category == RETURN and mistake and clip is not None:
+                if clip.close():
+                    clip.reject()
+                clip = None
+                beep_stop()
 
             if clip is not None:
                 controls = read_pads(joystick)
@@ -217,12 +254,14 @@ def main():
     joystick.init()
 
     # Capture de la fenêtre du jeu en 1280 × 720 (lancer d'abord lancer_jeu.py)
-    capture = open_fast_capture() if category == FAST else CaptureJeu()
+    capture = open_fast_capture() if category in WITH_SPEED else CaptureJeu()
 
     print(f"Catégorie : {category} (dossier dataset/{CATEGORY_DIRS[category]}).")
     print("Carré : démarrer / arrêter un clip. Ctrl+C : quitter.")
     if category == FAST:
         print("Rond : signaler un choc ou une erreur. Cachez le compteur du jeu (touche U).")
+    if category == RETURN:
+        print("Rond : retour raté, le clip en cours ne compte pas. Cachez le compteur du jeu (touche U).")
     clip_count = record(joystick, capture, category)
     print(f"Fin de l'enregistrement : {clip_count} clips.")
     pygame.quit()

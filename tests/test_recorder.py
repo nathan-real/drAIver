@@ -1,4 +1,4 @@
-"""Tests de recorder.py (catégorie rapide) et de la lecture des clips par train.py, sans jeu ni manette.
+"""Tests de recorder.py (catégories rapide et retour) et de la lecture des clips par train.py, sans jeu ni manette.
 
   uv run python tests/test_recorder.py
 """
@@ -81,6 +81,30 @@ def test_normal_clip_unchanged():
     assert list(rows[0]) == ["image_path", "steering", "throttle", "brake"]
     images, steering = train.load_run(folder)
     assert len(images) == len(steering) == len(rows)
+
+
+def test_return_clip():
+    """Même format que les clips rapides, avec le côté du retour ; un retour raté (rond) sort des dossiers d'entraînement."""
+    class NoMistake(FakePad):
+        def get_button(self, button):
+            return super().get_button(button) if button == recorder.SQUARE_BUTTON else False
+
+    def run(pad):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            return recorder.record(pad, FakeCapture(), "retour"), out.getvalue()
+
+    recorder.fenetre_par_dessus = lambda hwnd: None
+    recorder.beep_start = recorder.beep_stop = lambda: None
+    recorder.pygame.event.pump = lambda: None
+    recorder.FRAME_TIME = 0.0
+    count, _ = run(FakePad())
+    assert count == 0 and glob.glob("dataset/retour/run_*") == [] and len(glob.glob("dataset/retour/rates/run_*")) == 1
+    count, text = run(NoMistake())
+    folders = glob.glob("dataset/retour/run_*")
+    assert count == 1 == len(folders) and "retour depuis la gauche" in text  # Volant à +0,25 : on revient de la gauche
+    images, _ = train.load_run(folders[0])
+    assert len(images) == N_LOOPS - 1
 
 
 def test_lead():
