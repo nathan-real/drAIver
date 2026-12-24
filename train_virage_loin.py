@@ -57,8 +57,8 @@ def load_runs(runs, device, step=1):
 def main():
     torch.manual_seed(0)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    fast = sorted(glob.glob(CATEGORIES["rapide"][0]))
-    slow = sorted(glob.glob(CATEGORIES["foret"][0])) + [r for r in sorted(glob.glob(DRIVING_RUNS))
+    fast = sorted(glob.glob(CATEGORIES["fast"][0]))
+    slow = sorted(glob.glob(CATEGORIES["forest"][0])) + [r for r in sorted(glob.glob(DRIVING_RUNS))
                                                         if os.path.basename(r) != VAL_DRIVING_RUN]
     print("Chargement des images...")
     x_fast, y_fast = load_runs([r for r in fast if os.path.basename(r) != VAL_RUN], device)

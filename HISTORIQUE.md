@@ -1203,6 +1203,8 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 
 **Enregistreur des retours à vitesse élevée :** nouvelle catégorie `recorder.py retour` (`dataset/retour`). Par rapport à `recuperation` : vitesse enregistrée, départ sans attendre les bips, côté du retour compté, et rond pour écarter un retour raté. Testé sans le jeu. `train.py` ne lit pas encore ces clips : leur poids sera choisi en comparant plusieurs entraînements.
 
+**Noms du dataset en anglais (demande de Nathan, 24/12) :** `foret` → `forest`, `pont` → `bridge`, `rapide` → `fast`, `vitesse` → `speed`, `retour` → `fast_recovery` (ratés dans `failed`). `driving` et `recovery` ne changent pas. Les catégories de `recorder.py` portent les mêmes noms que les dossiers. Les entrées plus anciennes gardent les anciens noms. **Chaque membre de l'équipe doit renommer ses dossiers de la même façon.**
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*

@@ -147,17 +147,17 @@ Le programme démarre en **mode manuel**. Les flèches du clavier pilotent la ma
 Branchez une manette PS4, puis lancez :
 
 ```powershell
-uv run python recorder.py foret
+uv run python recorder.py forest
 ```
 
-La catégorie est `recuperation`, `foret`, `pont`, `rapide` ou `retour` (sans argument, le programme la demande). Chacune a son dossier (`dataset/recovery`, `dataset/foret`, `dataset/pont`, `dataset/rapide`, `dataset/retour`) et son poids dans l'entraînement.
+La catégorie est `recovery`, `fast_recovery`, `forest`, `bridge` ou `fast` (sans argument, le programme la demande). Chacune a son dossier (`dataset/recovery`, `dataset/forest`, `dataset/bridge`, `dataset/fast`, `dataset/fast_recovery`) et son poids dans l'entraînement.
 
 | Action | Effet |
 |---|---|
 | **Carré** | Démarre un clip, avec 2 bips aigus |
 | **Carré** à nouveau | Arrête le clip, avec 1 long bip grave |
-| **Rond** (catégorie `rapide`) | Signale un choc ou une erreur : `train.py` ignore les 3 s avant et après |
-| **Rond** (catégorie `retour`) | Retour raté : le clip s'arrête et va dans `dataset/retour/rates`, ignoré par l'entraînement |
+| **Rond** (catégorie `fast`) | Signale un choc ou une erreur : `train.py` ignore les 3 s avant et après |
+| **Rond** (catégorie `fast_recovery`) | Retour raté : le clip s'arrête et va dans `dataset/fast_recovery/failed`, ignoré par l'entraînement |
 | Une fenêtre recouvre le jeu | Le clip s'arrête, avec 3 bips aigus rapides ; ce qui précède est gardé |
 | `Ctrl+C` | Quitte le programme |
 
@@ -196,7 +196,7 @@ dataset/
 ├── recovery/                     clips de récupération
 │   ├── run_20261102_213727/
 │   └── ...                       208 clips
-└── foret/                        clips de conduite en forêt
+└── forest/                       clips de conduite en forêt
     ├── run_20261222_155231/
     └── ...                       13 clips
 ```
@@ -453,7 +453,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | Fichier | Rôle |
 |---|---|
 | `recorder.py` | **Enregistrement** du dataset, déclenché par la touche carré |
-| `enregistrer_vitesse.py` | Enregistre la route (~80 images/s, en gris) et la vitesse du compteur du jeu dans `dataset/vitesse/`, pour entraîner plus tard un modèle qui estime la vitesse à l'image |
+| `enregistrer_vitesse.py` | Enregistre la route (~80 images/s, en gris) et la vitesse du compteur du jeu dans `dataset/speed/`, pour entraîner plus tard un modèle qui estime la vitesse à l'image |
 | `compteur_jeu.py` | Lit le compteur du jeu (touche U). Seulement pour l'enregistrement, jamais pendant la conduite |
 | `test.py` | Affiche les valeurs de la manette PS4, pour vérifier qu'elle est bien lue |
 
@@ -463,7 +463,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 |---|---|
 | `train.py` | **Entraînement** du modèle |
 | `train_virage.py` | Entraîne `model_virage.pth`, qui annonce les virages pour `main.py --speed-rule --anticipate` |
-| `train_vitesse.py` | Entraîne `model_vitesse.pth` avec les sessions de `dataset/vitesse/` |
+| `train_vitesse.py` | Entraîne `model_vitesse.pth` avec les sessions de `dataset/speed/` |
 
 **Apprentissage par renforcement**
 

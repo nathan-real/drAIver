@@ -1,4 +1,4 @@
-"""Entraîne le modèle qui estime la vitesse à l'image (model_vitesse.pth), avec dataset/vitesse.
+"""Entraîne le modèle qui estime la vitesse à l'image (model_vitesse.pth), avec dataset/speed.
 
     uv run python train_vitesse.py
 

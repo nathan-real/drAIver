@@ -93,7 +93,7 @@ class FakeGame:
 
 
 def test_live_speed_matches_the_counter():
-    runs = glob.glob("dataset/vitesse/run_20261222_222745")
+    runs = glob.glob("dataset/speed/run_20261222_222745")
     if not runs or not os.path.exists(vi.MODEL_PATH):
         print("  (ignoré : enregistrement ou modèle absent)")
         return

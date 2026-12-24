@@ -12,7 +12,7 @@ Différences avec recorder.py :
     ne peut donc pas tricher en lisant l'affichage ;
   - la vitesse est lue ~15 fois par seconde. Les images du compteur sont gardées, pour pouvoir les relire.
 
-Chaque session va dans dataset/vitesse/run_... (environ 80 Mo par minute) :
+Chaque session va dans dataset/speed/run_... (environ 80 Mo par minute) :
   route.bin     bandes de route, les unes après les autres (octets)
   compteur.bin  images du compteur (octets)
   mesures.csv   une ligne par image de route : temps, numéro du compteur, vitesse, manette
@@ -33,7 +33,7 @@ from fenetre_jeu import CaptureJeu, fenetre_par_dessus
 from recorder import SQUARE_BUTTON, beep_covered, beep_start, beep_stop, read_pads
 from vitesse_image import BAND, FRAME_SIZE, road_band
 
-OUTPUT_DIR = os.path.join("dataset", "vitesse")
+OUTPUT_DIR = os.path.join("dataset", "speed")
 COUNTER_SHAPE = (ZONE[1] - ZONE[0], ZONE[3] - ZONE[2])
 CHECK_PERIOD = 1 / 15  # Lecture du compteur et vérification des fenêtres
 MEDIAN_READINGS = 9  # Lectures (~0,6 s) dont la médiane sert à repérer une erreur

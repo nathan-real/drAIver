@@ -24,12 +24,12 @@ VAL_DRIVING_RUN = "run_20261025_152111"  # Session complète gardée pour le tes
 # La conduite normale prend le reste. Une catégorie sans clip est ignorée : sa part revient à la conduite.
 # Clips rapides en majorité : meilleure des recettes comparées le 23/12/2026 (HISTORIQUE, étape 24).
 CATEGORIES = {
-    "recuperation": ("dataset/recovery/run_*", 0.20, 10),
-    "foret": ("dataset/foret/run_*", 0.10, 5),
-    "pont": ("dataset/pont/run_*", 0.05, 5),
-    "rapide": ("dataset/rapide/run_*", 0.55, 5),
+    "recovery": ("dataset/recovery/run_*", 0.20, 10),
+    "forest": ("dataset/forest/run_*", 0.10, 5),
+    "bridge": ("dataset/bridge/run_*", 0.05, 5),
+    "fast": ("dataset/fast/run_*", 0.55, 5),
 }
-DRIVING = "conduite"  # Nom de la conduite normale dans les affichages
+DRIVING = "driving"  # Nom de la conduite normale dans les affichages
 
 MODEL_PATH = "model.pth"
 PLOT_PATH = "loss.png"
