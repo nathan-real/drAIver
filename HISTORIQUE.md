@@ -61,7 +61,7 @@ Objectifs par priorité :
 | 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (7 F9 sur 8 dans le jeu) ; en simulation, bien moins de chocs à vitesse proche. Entraînement à relancer |
 | 24 | 23/12/2026 | Apprendre de la conduite rapide de Nathan | Session de RL arrêtée à la mise à jour 74 (~90 km/h, mais score plafonné et même écart partout) ; `recorder.py rapide` enregistre images, manette et vitesse |
 | 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
-| 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chrono à faire |
+| 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chrono : 4 min 27 et 10 chocs, route d'entraînement trop facile |
 
 ---
 
@@ -1155,6 +1155,21 @@ L'IA ajoute presque le même écart partout (mises à jour 41 à 60) : +17,2 km/
 
 **Décision / suite :** modèle archivé (`archives/modeles/model_rl_vitesse_105_70.pth`). Chrono sur `6a461b66` à faire ; à battre : 4 min 54 et 1 choc. Si les chocs reviennent, ne pas relancer la même nuit : chercher d'abord si ralentir rapporte trop peu de points ou si l'IA voit mal les virages à venir.
 
+**Chrono de l'IA de la nuit (`6a461b66`, 24/12) :** 4 min 27, 88 km/h, **10 chocs signalés**, 0 sortie longue. 7 des 10 chocs sont à moins de 120 m de ceux de la règle +25 (4 min 28, 7 chocs signalés). L'IA revient donc à peu près à cette règle, avec +19 km/h en ligne droite et +17 en virage serré.
+
+Mêmes points que pendant l'entraînement, calculés sur les chocs **détectés automatiquement** (frottements et fausses alertes compris) :
+
+| Route | Conduite | Vitesse | Chocs détectés par 10 min | Score |
+|---|---|---|---|---|
+| Entraînement `210b05da` | mises à jour 1 à 4 (presque la règle) | 79 km/h | 5,5 | 0,70 |
+| Entraînement `210b05da` | mises à jour 47 à 51 | 92 | 3,5 | **0,86** |
+| Mesure `6a461b66` | règle 105 / 70, frein adouci | 78 | 6,0 | **0,70** |
+| Mesure `6a461b66` | IA de la nuit | 88 | 27 | **0,27** |
+
+Sur la route d'entraînement, accélérer partout était donc rentable ; sur la route de mesure, c'est une mauvaise affaire. L'IA a suivi ses points, mais **sur une route où la vitesse est peu punie**. La punition des chocs n'est pas en cause en premier. Limites : un seul chrono, et les mises à jour 47 à 51 sont parmi les meilleures (7,2 chocs par 10 min sur toute la nuit).
+
+**Suite :** comprendre ce qui rend la route d'entraînement plus facile (réglages du jeu ou tracé), puis s'entraîner sur des routes plus variées, sans jamais utiliser `6a461b66`.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1165,7 +1180,7 @@ L'IA ajoute presque le même écart partout (mises à jour 41 à 60) : +17,2 km/
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. chrono de l'IA de la nuit du 24/12 (étape 26), puis comprendre pourquoi elle ne distingue pas les virages ; ensuite autres cartes, météo et heures ;
+  2. entraîner le RL sur des routes plus variées et plus difficiles (étape 26) ; ensuite autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
