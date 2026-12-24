@@ -61,7 +61,7 @@ Objectifs par priorité :
 | 23 | 23/12/2026 | Punir les chocs contre les barrières | Chocs repérés par la chute de vitesse (7 F9 sur 8 dans le jeu) ; en simulation, bien moins de chocs à vitesse proche. Entraînement à relancer |
 | 24 | 23/12/2026 | Apprendre de la conduite rapide de Nathan | Session de RL arrêtée à la mise à jour 74 (~90 km/h, mais score plafonné et même écart partout) ; `recorder.py rapide` enregistre images, manette et vitesse |
 | 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
-| 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chrono : 4 min 27 et 10 chocs sur `6a461b66`, un tronçon inhabituellement difficile |
+| 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chronos : plus rapide que la règle, mais 10 chocs en 6,5 km et 12 en 13 km, contre 0 |
 
 ---
 
@@ -1182,6 +1182,19 @@ C'est donc plutôt **le départ de `6a461b66` qui est inhabituellement difficile
 
 **Suite :** comparer la règle 105 / 70 et l'IA sur une deuxième route jamais vue, avant tout nouvel entraînement.
 
+**Deuxième route de mesure (`fcd12842`, 13 km, jamais vue à l'entraînement) :**
+
+| Conduite | Temps | Vitesse | Chocs signalés (F9) | Chocs détectés | Score |
+|---|---|---|---|---|---|
+| Règle 105 / 70, frein adouci | 9 min 52 | 79 km/h | **0** | 2 | **0,77** |
+| IA de la nuit | 8 min 35 | 91 km/h | **12** | 18 | 0,55 |
+
+L'IA gagne 1 min 17, mais tape environ une fois par kilomètre. L'idée que seul `6a461b66` était difficile est donc fausse : **sur les deux routes de mesure, l'IA est moins bonne que la règle selon nos propres points.** Essais écartés : deux sur `b03efa64` (arrêtés tous les deux à 4,58 km, sur une sortie ; bug du jeu selon Nathan) et un de l'IA sur `fcd12842` (F9 manqué).
+
+**Pourquoi la nuit paraissait bonne :** la route ne se répétait pas et le rythme des images était le même (67 ms). À environ 88 km/h, le volant dépasse 0,5 pendant ~15 % du temps au début des deux routes de mesure, contre 8 à 10 % en moyenne la nuit : ces départs sont plus sinueux. Cela n'explique pas tout : la deuxième moitié de `fcd12842` ressemble à la nuit (10 %), avec 8 chocs détectés contre 3 en moyenne. Cause restante inconnue.
+
+**Suite proposée :** 1) chrono de la règle 120 / 70, pour savoir si on peut accélérer hors des virages serrés sans choc ; 2) si oui, RL avec un écart limité dans les virages serrés et libre en ligne droite. Juger toute version sur les deux routes de mesure, pas sur les chiffres de l'entraînement.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1192,7 +1205,7 @@ C'est donc plutôt **le départ de `6a461b66` qui est inhabituellement difficile
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. comparer la règle et l'IA sur une deuxième route de mesure (étape 26) ; ensuite autres cartes, météo et heures ;
+  2. chrono de la règle 120 / 70, puis RL avec un écart limité dans les virages serrés (étape 26) ; ensuite autres cartes, météo et heures ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
