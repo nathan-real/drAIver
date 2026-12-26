@@ -1252,6 +1252,13 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 - **Retards d'image :** environ 0,5 % des images, surtout entre 20 et 60 min et après 80 min ; cause inconnue.
 - **Copie du modèle :** `archives/modeles/model_rl_steering_2h.pth`.
 
+**Suite : 5 boutons au lieu d'une valeur libre (idée de Nathan).** Les corrections de l'essai étaient trop petites pour que leur effet se voie. L'IA choisit maintenant entre −0,30, −0,15, 0, +0,15 et +0,30 (`ButtonPolicy` dans `rl/speed_policy.py`).
+
+- **Pourquoi pas 7 boutons (avec 0,1 et 0,2) :** 0,1 est à peine plus que le hasard de l'essai (0,09), et chaque bouton serait essayé moins souvent.
+- **Contre les zigzags :** « rien » a 7 chances sur 10 au départ, le volant change d'au plus 0,15 par image, et changer de bouton coûte quelques points.
+- **En simulation (3 graines) :** environ 25 chocs par 10 min sans correction, 0 avec. Comme la version précédente y arrivait aussi, cela ne prouve rien pour le jeu.
+- **Règle fixée avant la nuit :** 60 mises à jour, puis 2 h de comparaison. Gain sûr : chronos sur `6a461b66` et `fcd12842`. Sinon, on arrête le RL du volant et on garde la règle 105 / 70.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1262,7 +1269,7 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. RL du volant (étape 27) : l'essai de 2 h ne tranche pas ; décider entre une seule session plus longue et l'arrêt, au plus tard le 10 janvier ;
+  2. RL du volant à 5 boutons (étape 27) : une seule nuit, puis 2 h de comparaison. Sans gain sûr, on arrête cette piste ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.

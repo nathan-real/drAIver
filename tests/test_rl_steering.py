@@ -63,6 +63,24 @@ def test_correction_is_limited_and_gradual():
     assert env.correction == 0
 
 
+def test_buttons():
+    """5 choix, « rien » 7 fois sur 10 au départ, et l'apprentissage relit les mêmes probabilités."""
+    torch.manual_seed(0)
+    policy, x = steer_policy(), torch.randn(4000, SteerEnv(StillWorld()).obs_size)
+    raw, log_prob, value = policy.act(x)
+    assert set(raw.unique().tolist()) == {-1.0, -0.5, 0.0, 0.5, 1.0} and abs((raw == 0).float().mean() - 0.7) < 0.03
+    again, entropy, value2 = policy.evaluate(x, raw)
+    assert torch.allclose(again, log_prob) and torch.allclose(value, value2) and entropy.shape == (4000,)
+    assert (policy.act(x, True)[0] == 0).all()  # Sans apprentissage ni hasard : le volant supervisé
+
+
+def test_old_model_still_loads():
+    saved = torch.load("archives/modeles/model_rl_steering_2h.pth", weights_only=False)
+    config = load_steer_config(saved["steer_config"])
+    assert not config.buttons
+    steer_policy(config.buttons).load_state_dict(saved["policy"])
+
+
 def test_edge_costs_points():
     def points(place):
         env = SteerEnv(StillWorld(lambda i: place))

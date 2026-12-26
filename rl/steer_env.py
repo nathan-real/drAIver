@@ -5,7 +5,8 @@ d'un virage. Le modèle supervisé tourne trop mollement, et plus de clips n'y c
 gestes. Le RL, lui, juge le résultat : la voiture reste-t-elle sur la route ?
 
 Toutes les `decision_frames` images (~0,27 s), l'IA choisit une correction entre -max_correction et +max_correction.
-Avec 0, on retrouve exactement le volant supervisé : c'est le point de départ, et la référence à battre. La vitesse est
+Avec `buttons`, elle choisit entre 5 valeurs seulement (idée de Nathan) : rien, ou une correction assez forte pour que son
+effet se voie. Avec 0, on retrouve exactement le volant supervisé : c'est le point de départ, et la référence à battre. La vitesse est
 choisie par la règle, qui ne voit que le volant supervisé : elle vise donc la même vitesse avec et sans correction.
 
 Points : on ne gagne rien, on évite de perdre.
@@ -39,6 +40,7 @@ class SteerConfig(SpeedConfig):
     decision_frames: int = 4  # ~0,27 s : Nathan donne des coups de volant d'environ 0,5 s
     loop_short_steps: int = 32  # ~8 s, comme le RL de vitesse
     max_correction: float = 0.3
+    buttons: bool = True  # 5 choix : -0,30, -0,15, 0, +0,15, +0,30. False : valeur libre (essai du 26/12/2026)
     correction_step: float = 0.15  # Changement maximal par image : 2 images pour atteindre la correction maximale
 
     edge_free: float = 0.5  # Place à partir de laquelle on perd des points (0 = milieu, 1 = bord)
@@ -49,7 +51,8 @@ class SteerConfig(SpeedConfig):
 
 def load_steer_config(saved):
     known = {f.name for f in fields(SteerConfig)}
-    return SteerConfig(**{k: v for k, v in saved.items() if k in known})
+    # Les modèles d'avant les boutons ne contiennent pas ce réglage
+    return SteerConfig(**{"buttons": False, **{k: v for k, v in saved.items() if k in known}})
 
 
 class SteerEnv(SpeedEnv):

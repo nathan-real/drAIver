@@ -14,7 +14,7 @@ import torch
 
 from .config import FRAME_TIME, RUNS_DIR
 from .ppo import PPO, RolloutBuffer
-from .speed_policy import SpeedPolicy
+from .speed_policy import ButtonPolicy, SpeedPolicy
 from .speed_trainer import REWARD_SCALE, ImageLog, LoopGuard, NoControl, Stopped, _append, drive, replace_file, restart, speed_ppo_config
 from .steer_env import N_STEER_SCALARS
 
@@ -22,13 +22,15 @@ KIND = "volant"
 ROLLOUT = 1024  # Décisions par mise à jour : ~4 min 30 de conduite
 SETTLE_S = 5.0  # Après un relais, le temps que l'ancienne conduite n'influence plus la mesure
 LOG_FIELDS = ["update", "minutes", "score", "kmh", "edge", "shocks_per_10min", "exits_per_10min", "respawns", "correction",
-              "std", "lag", "kl", "value_loss", "explained_variance", "actor_trained"]
+              "active", "lag", "kl", "value_loss", "explained_variance", "actor_trained"]
 BLOCK_FIELDS = ["block", "corrected", "minutes", "kmh", "edge", "edge_points", "shocks", "exits", "respawns"]
 DECISION_FIELDS = ["phase", "kmh", "correction", "place", "edge_points", "steering", "ahead", "shocks", "shock_loss", "exits",
                    "reason"]
 
 
-def steer_policy():
+def steer_policy(buttons=True):
+    if buttons:
+        return ButtonPolicy(N_STEER_SCALARS)
     # 0,3 : un hasard d'environ ±0,09 sur le volant
     return SpeedPolicy(init_std=0.3, scalars=N_STEER_SCALARS)
 
@@ -47,7 +49,8 @@ def summary(infos):
             "edge": total["edge_frames"] / frames.sum(), "edge_points": total["edge_points"] / minutes,
             "shocks": total["shocks"], "exits": total["exits"], "shocks_per_10min": 10 * total["shocks"] / minutes,
             "exits_per_10min": 10 * total["exits"] / minutes, "respawns": sum(bool(i["reason"]) for i in infos),
-            "correction": float(np.mean([abs(i["correction"]) for i in infos]))}
+            "correction": float(np.mean([abs(i["correction"]) for i in infos])),
+            "active": float(np.mean([abs(i["correction"]) > 0.01 for i in infos]))}
 
 
 def save_policy(policy, path, config):
@@ -120,7 +123,7 @@ def train(env, policy, config, n_updates, run_dir, control=None, log=print, chec
             buffer.compute_advantages(last_value, config.gamma, config.gae_lambda)
             stats, obs = learn_while_driving(env, ppo, buffer, trained, obs, control, log)
             row = {"update": update, **summary(infos), "score": float(buffer.rewards.mean()) / REWARD_SCALE,
-                   "std": policy.std.item() * env.config.max_correction, "lag": env.lag_count - lag, "actor_trained": int(trained),
+                   "lag": env.lag_count - lag, "actor_trained": int(trained),
                    **{k: stats[k] for k in ("kl", "value_loss", "explained_variance")}}
             row = {k: row[k] for k in LOG_FIELDS}
             rows.append(row)
@@ -134,7 +137,7 @@ def train(env, policy, config, n_updates, run_dir, control=None, log=print, chec
             if best_path:
                 save_policy(policy, best_path, env.config)
             log(f"Maj {update:3d}/{n_updates} | points {row['score']:6.3f} | hors route {row['edge']:.1%} du temps | "
-                f"chocs {row['shocks_per_10min']:.1f} par 10 min | {row['kmh']:.0f} km/h | correction ±{row['correction']:.2f} | "
+                f"chocs {row['shocks_per_10min']:.1f} par 10 min | {row['kmh']:.0f} km/h | corrige {row['active']:.0%} du temps | "
                 f"retards {row['lag']}{'' if trained else ' | échauffement'}")
     except (Stopped, KeyboardInterrupt):
         log("\nArrêt demandé.")
@@ -205,7 +208,7 @@ def compare(env, policy, minutes, run_dir, control=None, log=print, block_s=90.0
                     [_row(i, f"{'with' if corrected else 'without'} {number}") for i in infos])
             b = blocks[-1]
             log(f"  {number:2d}/{len(order)} {'AVEC' if corrected else 'SANS'} | hors route {b['edge']:.1%} | chocs {b['shocks']} | "
-                f"{b['kmh']:.0f} km/h")
+                f"{b['kmh']:.0f} km/h{' | corrige ' + format(summary(infos)['active'], '.0%') + ' du temps' if corrected else ''}")
     except (Stopped, KeyboardInterrupt):
         log("\nArrêt demandé : bilan des relais terminés.")
     finally:

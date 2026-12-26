@@ -64,7 +64,7 @@ def main():
         countdown()
     env = SteerEnv(world, config)
     env.monitor = monitor
-    run(env, steer_policy(), steer_ppo_config(), args.updates, args.compare, control=control, checkpoint=checkpoint, best_path=output)
+    run(env, steer_policy(config.buttons), steer_ppo_config(), args.updates, args.compare, control=control, checkpoint=checkpoint, best_path=output)
     if monitor is not None:
         monitor.close()
 

@@ -73,7 +73,7 @@ def main():
         config = load_steer_config(saved["steer_config"])
         config.base_straight = args.droite or config.base_straight
         config.base_turn = args.virage or config.base_turn
-        policy = steer_policy()
+        policy = steer_policy(config.buttons)
         policy.load_state_dict(saved["policy"])
     if config.base_turn >= config.base_straight:
         parser.error("La vitesse en virage doit être plus basse que celle en ligne droite")

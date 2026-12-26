@@ -7,7 +7,7 @@ propose un écart nul en moyenne, donc conduit comme la règle.
 
 import torch
 import torch.nn as nn
-from torch.distributions import Normal
+from torch.distributions import Categorical, Normal
 
 from .speed_env import N_EXTRA, N_FEATURES, N_SCALARS
 
@@ -70,3 +70,37 @@ class SpeedPolicy(nn.Module):
 
     def critic_parameters(self):
         return list(self.critic.parameters())
+
+
+class ButtonPolicy(SpeedPolicy):
+    """Choix entre 5 corrections du volant au lieu d'une valeur libre (1 = correction maximale).
+
+    Au départ, « rien » a 7 chances sur 10, quelle que soit la situation. Sans hasard, on prend le choix le plus probable."""
+
+    BUTTONS = (-1.0, -0.5, 0.0, 0.5, 1.0)
+
+    def __init__(self, scalars, nothing=0.7):
+        super().__init__(scalars=scalars)
+        del self.log_std  # Le hasard vient des probabilités des boutons
+        self.actor = mlp(scalars + N_FEATURES, len(self.BUTTONS))
+        nn.init.zeros_(self.actor[-1].weight)
+        other = (1 - nothing) / (len(self.BUTTONS) - 1)
+        start = torch.tensor([nothing if b == 0 else other for b in self.BUTTONS])
+        self.actor[-1].bias.data.copy_(start.log())
+        self.register_buffer("buttons", torch.tensor(self.BUTTONS))
+
+    @torch.no_grad()
+    def act(self, x, deterministic=False):
+        x = self._prepare(x)
+        choice = Categorical(logits=self.actor(x))
+        index = choice.probs.argmax(-1) if deterministic else choice.sample()
+        return self.buttons[index].unsqueeze(1), choice.log_prob(index), self.critic(x).squeeze(1)
+
+    def evaluate(self, x, raw):
+        x = self._prepare(x)
+        choice = Categorical(logits=self.actor(x))
+        index = (raw - self.buttons).abs().argmin(1)  # raw : (n, 1), une valeur de bouton
+        return choice.log_prob(index), choice.entropy(), self.critic(x).squeeze(1)
+
+    def actor_parameters(self):
+        return list(self.actor.parameters())
