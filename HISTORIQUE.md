@@ -1209,6 +1209,15 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 
 **Idée de Nathan : un RL pour le volant aussi.** Le premier (étape 18) apprenait direction et frein ensemble et avait un peu abîmé la direction. Version proposée : volant supervisé figé, le RL n'ajoute qu'une petite correction, vitesse fixée par la règle 105 / 70. À tester d'abord en simulation.
 
+**Bilan avant tout nouveau RL (26/12), à la demande de Nathan :**
+
+- **Clips `fast_recovery` : pas de gain mesurable hors du jeu.** 39 clips (20 depuis la gauche, 19 depuis la droite, 94 s). Erreur sur des retours jamais vus : 0,222 sans ces clips, 0,215 à 0,217 avec (essai 0) ; 0,183 sans, 0,182 à 0,184 avec (essai 1). Donner 3 images au lieu d'une n'aide pas nettement non plus (2 entraînements sur 4 ont échoué). Entraînements courts, une seule graine par essai. On garde `model_rapide.pth`.
+- **Cause des chocs :** sur les 83 chocs signalés avec F9 dans nos chronos, 61 commencent par une sortie vers **l'extérieur d'un virage**, à ~92 km/h en médiane (classement automatique, approximatif).
+- **Nathan passe ces virages plus vite :** ~105 km/h à l'entrée des virages serrés (867 virages de ses clips rapides, 14 erreurs signalées sur ~67 km), contre 88 à 94 pour l'IA quand elle tape. Il braque par coups brefs (0,46 s au-dessus de 0,5), l'IA mollement et longtemps (0,83 à 0,92 s). À 88-94 km/h, la limite est donc surtout le volant, pas la voiture. Routes différentes, vitesse estimée à l'image.
+- **Imiter davantage ne semble plus suffire :** le modèle fait la moyenne de gestes brefs.
+
+**Proposition :** RL du volant (petite correction, volant de base figé), d'abord en session courte dans le jeu, en alternant avec et sans correction sur la même route pour comparer honnêtement. Arrêt si aucun gain. Base de secours pour le rapport : règle 105 / 70 avec frein adouci.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
