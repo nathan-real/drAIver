@@ -471,6 +471,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 |---|---|
 | `rl/` | **Apprentissage par renforcement** : vision (route, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
 | `train_rl_vitesse.py`, `play_rl_vitesse.py` | RL de vitesse, volant bloqué : entraînement, puis conduite et mesure (`rl/speed_*.py`) |
+| `train_rl_steering.py` | RL du volant : petite correction ajoutée au modèle supervisé, puis comparaison avec et sans (`rl/steer_*.py`). Chrono : `play_rl_vitesse.py --correction model_rl_steering.pth` |
 | `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant le RL |
 | `debug_vision.py` | **Affiche ce que la vision détecte** (route, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
 
@@ -483,6 +484,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 | `settings/` | Captures des réglages du jeu utilisés |
 | `pyproject.toml` / `uv.lock` | Liste des dépendances et versions exactes, utilisées par `uv sync` |
 | `model_virage.pth`, `model_vitesse.pth` | Modèles qui annoncent les virages et estiment la vitesse |
+| `model_rl_steering.pth` | Correction du volant apprise par RL (créé par `train_rl_steering.py`) |
 | `model_rl_vitesse.pth` | Meilleur modèle du RL de vitesse (créé par `train_rl_vitesse.py`) |
 
 **Documentation, tests et archives**

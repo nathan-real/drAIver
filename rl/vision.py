@@ -32,6 +32,7 @@ class VisionResult:
     speed_units: float  # Vitesse lissée, en unités du flux optique (sert à la calibration)
     speed: float  # Vitesse normalisée : 0 = arrêt, 1 = vitesse max calibrée
     flow_pixels: int  # Nombre de pixels utilisés pour la vitesse (0 = pas de mesure)
+    position: float = 0.0  # Place de la voiture : 0 = milieu de la route, -1 = bord gauche, +1 = bord droit, au-delà = dehors
     road_mask: object = None  # Masque de la route pour l'affichage de debug (None si non demandé)
 
 
@@ -157,6 +158,31 @@ class SpeedEstimator:
         return used
 
 
+POSITION_ROWS = (0.71, 0.73, 0.75)  # Hauteurs de l'image, dans la bande des zones de passage
+ROAD_WIDTH = 0.71  # Largeur habituelle de la route à cette hauteur, en part de l'image (médiane des clips rapides)
+MAX_POSITION = 2.0
+
+
+def lane_position(road):
+    """Place de la voiture sur la route : 0 = milieu, -1 / +1 = bord gauche / droit, au-delà = dehors.
+
+    Si un côté de la route sort de l'image, on le déduit de l'autre bord et de la largeur habituelle.
+    Retourne None si la route n'est pas visible."""
+    height, width = road.shape
+    found = []
+    for row in POSITION_ROWS:
+        pixels = np.flatnonzero(road[int(height * row)])
+        if len(pixels) < 0.05 * width:
+            continue
+        left, right = pixels[0] / width, (pixels[-1] + 1) / width
+        if left <= 0.01 and right < 0.99:
+            left = min(left, right - ROAD_WIDTH)
+        elif right >= 0.99 and left > 0.01:
+            right = max(right, left + ROAD_WIDTH)
+        found.append((left + right - 1.0) / (left - right))
+    return float(np.clip(np.median(found), -MAX_POSITION, MAX_POSITION)) if found else None
+
+
 class RoadAnalyzer:
     def __init__(self, calibration=None, config=None, keep_masks=False):
         self.calibration = calibration or Calibration()
@@ -226,5 +252,6 @@ class RoadAnalyzer:
             speed_units=speed_units,
             speed=normalized,
             flow_pixels=flow_pixels,
+            position=lane_position(road),
             road_mask=road if self.keep_masks else None,
         )

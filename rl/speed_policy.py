@@ -14,30 +14,31 @@ from .speed_env import N_EXTRA, N_FEATURES, N_SCALARS
 HIDDEN = 64
 
 
-def mlp(extra=0, outputs=1):
-    return nn.Sequential(nn.Linear(N_SCALARS + N_FEATURES + extra, HIDDEN), nn.Tanh(), nn.Linear(HIDDEN, HIDDEN), nn.Tanh(),
+def mlp(inputs, outputs=1):
+    return nn.Sequential(nn.Linear(inputs, HIDDEN), nn.Tanh(), nn.Linear(HIDDEN, HIDDEN), nn.Tanh(),
                          nn.Linear(HIDDEN, outputs))
 
 
 class SpeedPolicy(nn.Module):
     ACTION_DIM = RAW_DIM = 1
 
-    def __init__(self, init_std=0.3, min_std=0.05, two_settings=False):
-        """two_settings : une sortie pour les lignes droites et une pour les virages, chacune avec son hasard."""
+    def __init__(self, init_std=0.3, min_std=0.05, two_settings=False, scalars=N_SCALARS):
+        """two_settings : une sortie pour les lignes droites et une pour les virages, chacune avec son hasard.
+        scalars : nombre de mesures avant les valeurs internes (différent pour le RL du volant)."""
         super().__init__()
-        self.two = two_settings
+        self.two, self.scalars = two_settings, scalars
         # Les valeurs internes n'ont pas d'échelle connue : on les ramène à une échelle fixe
         self.norm = nn.LayerNorm(N_FEATURES, elementwise_affine=False)
-        extra = N_EXTRA * two_settings
-        self.actor, self.critic = mlp(extra, 1 + two_settings), mlp(extra)
+        inputs = scalars + N_FEATURES + N_EXTRA * two_settings
+        self.actor, self.critic = mlp(inputs, 1 + two_settings), mlp(inputs)
         nn.init.zeros_(self.actor[-1].weight)
         nn.init.zeros_(self.actor[-1].bias)
         self.log_std = nn.Parameter(torch.tensor([float(init_std)] * (1 + two_settings)).log())
         self.min_log_std = float(torch.tensor(float(min_std)).log())
 
     def _prepare(self, x):
-        end = N_SCALARS + N_FEATURES
-        return torch.cat([x[:, :N_SCALARS], self.norm(x[:, N_SCALARS:end]), x[:, end:]], dim=1)
+        end = self.scalars + N_FEATURES
+        return torch.cat([x[:, :self.scalars], self.norm(x[:, self.scalars:end]), x[:, end:]], dim=1)
 
     @property
     def std(self):
@@ -46,7 +47,7 @@ class SpeedPolicy(nn.Module):
     def _normal(self, x):
         if not self.two:
             return Normal(self.actor(x), self.std)
-        turn = x[:, N_SCALARS + N_FEATURES].long().unsqueeze(1)  # Seul le réglage de la portion actuelle compte
+        turn = x[:, self.scalars + N_FEATURES].long().unsqueeze(1)  # Seul le réglage de la portion actuelle compte
         return Normal(self.actor(x).gather(1, turn), self.std[turn])
 
     @torch.no_grad()

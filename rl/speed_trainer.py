@@ -86,7 +86,8 @@ def restart(env, control, log):
 class ImageLog:
     """Journal détaillé, une ligne par image : permet de régler la détection des chocs avec les appuis sur F9."""
 
-    FIELDS = ["t", "kmh", "target", "gas", "brake", "steering", "ahead", "road_left", "road_right", "shock", "exits", "f9"]
+    FIELDS = ["t", "kmh", "target", "gas", "brake", "steering", "ahead", "road_left", "road_right", "shock", "exits", "correction",
+              "position", "f9"]
 
     def __init__(self, path, clock, control):
         self.file = open(path, "w", newline="")

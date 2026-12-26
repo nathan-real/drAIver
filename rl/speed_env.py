@@ -118,6 +118,7 @@ class Reading:
     road_right: float
     change: float | None = None  # Écart avec l'image précédente (voiture arrêtée ?)
     features: np.ndarray = field(default_factory=lambda: np.zeros(N_FEATURES, np.float32))
+    position: float | None = 0.0  # Place sur la route : 0 = milieu, -1 / +1 = bords, None = route non vue
 
 
 class SpeedEnv:
@@ -128,6 +129,7 @@ class SpeedEnv:
         self.shocks = ShockDetector(self.config.shock_share, self.config.shock_floor, self.config.shock_min_loss)
         self.road_speed = RoadSpeed()
         self.raw_speed, self.pedals = None, (0.0, 0.0)
+        self.correction = 0.0  # Ajoutée au volant par le RL du volant (rl/steer_env.py) ; toujours 0 ici
         self.offset = 0.0
         self.offsets, self.in_turn = [0.0, 0.0], False  # Écarts gardés : ligne droite, virage
         self.braking = False  # Frein fort en cours
@@ -186,13 +188,16 @@ class SpeedEnv:
             elif brake:  # Entre les deux seuils : on lève seulement le pied
                 gas, brake = 0.0, 0.0
         self.pedals = (gas, brake)
-        self.world.send(r.steering, gas, brake)
+        self.world.send(self._steer(r), gas, brake)
         speed = self.rule.speed if r.kmh is not None else 0.0  # Vitesse inconnue : pas de points
         self.history.append((speed / 100, r.steering, r.ahead, self.rule.target / 100))
         self.last = r
         if self.on_frame is not None:
             self.on_frame()
         return r, speed, gas, brake
+
+    def _steer(self, r):
+        return r.steering
 
     def _turn_strength(self):
         return (self.rule.straight - self.rule.base) / (self.rule.straight - self.rule.turn)
@@ -330,7 +335,7 @@ class SpeedEnv:
             penalty += lost_points
             if self.trace is not None:
                 self.trace((self.raw_speed or 0.0, self.rule.target, gas, brake, r.steering, r.ahead, r.road_left, r.road_right, lost,
-                            new_exits))
+                            new_exits, self.correction, np.nan if r.position is None else r.position))
             if self.monitor is not None:
                 self.monitor.frame(r, speed, self.rule.target, self.offset, gas, brake,
                                    points / POINT_FRAMES, lost_points, new_exits, reason, lost)

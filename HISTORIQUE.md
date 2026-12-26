@@ -62,6 +62,7 @@ Objectifs par priorité :
 | 24 | 23/12/2026 | Apprendre de la conduite rapide de Nathan | Session de RL arrêtée à la mise à jour 74 (~90 km/h, mais score plafonné et même écart partout) ; `recorder.py rapide` enregistre images, manette et vitesse |
 | 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
 | 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chronos : plus rapide que la règle, mais 10 chocs en 6,5 km et 12 en 13 km, contre 0 |
+| 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; marche en simulation, essai de 2 h à faire dans le jeu |
 
 ---
 
@@ -1218,6 +1219,24 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 
 **Proposition :** RL du volant (petite correction, volant de base figé), d'abord en session courte dans le jeu, en alternant avec et sans correction sur la même route pour comparer honnêtement. Arrêt si aucun gain. Base de secours pour le rapport : règle 105 / 70 avec frein adouci.
 
+### Étape 27 : RL du volant, comparé à lui-même
+
+**Date :** 26/12/2026 · **Auteur :** Nathan (idée du RL du volant), Claude (code)
+
+**Ce qui a été fait :** `train_rl_steering.py` (`rl/steer_env.py`, `rl/steer_trainer.py`, `rl/steer_sim.py`).
+
+- **Principe :** `model_rapide.pth` tourne le volant, l'IA ajoute une correction limitée à ±0,3, choisie toutes les 4 images (~0,27 s). Zéro correction = exactement la conduite actuelle.
+- **Vitesse :** règle 105 / 85 avec frein fort et annonce à 1,5 s. À 105 / 70, il n'y a presque pas de chocs, donc rien à apprendre.
+- **Nouvelle mesure, la place sur la route** (`lane_position` dans `rl/vision.py`) : 0 = milieu, ±1 = bords, au-delà = dehors. Vérifiée à l'œil sur 16 captures, dont 6 en forêt et plusieurs contre une barrière.
+- **Points :** on en perd près du bord (rien dans la moitié centrale, 1 point par ~0,5 s au bord), aux chocs (15 à 40) et aux sorties (30), plus un très petit coût pour les corrections fortes ou changeantes.
+- **Comparaison :** après l'entraînement, la voiture conduit tour à tour avec et sans correction, par relais de 90 s et sans hasard. Le programme donne l'écart, son incertitude et une conclusion. Avec une correction inutile, il annonce un gain à tort dans moins de 6 % des cas (test).
+
+**Pourquoi :** les chiffres de la nuit du 24/12 paraissaient bons, mais les chronos ont montré l'inverse. Il fallait une mesure honnête dans la session elle-même.
+
+**Résultat en simulation (4 graines, 16 mises à jour) :** ~23 à 29 chocs par 10 min sans correction, 0 avec. Cela vérifie le code, **pas** le jeu : ce monde est bien plus simple, et nos simulations nous ont déjà trompés deux fois.
+
+**Suite :** essai de ~2 h dans le jeu. Gain net : une nuit, puis chronos sur `6a461b66` et `fcd12842`. Aucun gain : on arrête, et on garde la règle 105 / 70 pour le rapport.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1228,7 +1247,7 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. améliorer le retour sur la route du volant à 80-100 km/h, puis RL avec un écart limité dans les virages serrés (étape 26) ; ensuite autres cartes, météo et heures ;
+  2. essai de 2 h du RL du volant (étape 27), avec sa comparaison ; décision au plus tard le 10 janvier ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.

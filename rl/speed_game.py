@@ -70,6 +70,7 @@ class SteadyCapture:
 
 
 class GameWorld:
+    realtime = True  # La voiture roule pendant les calculs, contrairement aux mondes simulés
     clock = staticmethod(time.perf_counter)
     sleep = staticmethod(time.sleep)
 
@@ -140,7 +141,7 @@ class GameWorld:
         road = self.analyzer.analyze(cv2.resize(frame, self.frame_size, interpolation=cv2.INTER_AREA),
                                      time.perf_counter(), SpeedReading(0.0, 0))  # Vitesse : voir vitesse_image.py
         return Reading(float(values[0]), announced, self.live.speed(), road.road_left, road.road_right,
-                       change, values[2:])
+                       change, values[2:], road.position)
 
     def covered_by(self):
         import fenetre_jeu

@@ -5,6 +5,7 @@
   uv run python play_rl_vitesse.py --rule --plus 25                      # la règle, 25 km/h plus vite partout
   uv run python play_rl_vitesse.py --rule --droite 105 --virage 70       # deux vitesses visées séparées
   uv run python play_rl_vitesse.py --rule --volant model_rapide.pth      # un autre modèle de direction
+  uv run python play_rl_vitesse.py --correction model_rl_steering.pth    # le volant corrigé par le RL du volant, règle 105 / 85
   uv run python play_rl_vitesse.py --km 6.5     # s'arrête après 6,5 km et donne le temps
 
 Entrée = pause, Échap = arrêt, F9 = signaler un choc vu à l'œil (pour vérifier la détection automatique).
@@ -23,6 +24,8 @@ from rl.config import FRAME_TIME
 from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
 from rl.speed_game import STEERING_MODEL
 from rl.speed_policy import SpeedPolicy
+from rl.steer_env import SteerEnv, load_steer_config
+from rl.steer_trainer import steer_policy
 from rl.speed_trainer import ImageLog, NoControl, Stopped, drive, summarize
 from train_rl_vitesse import BEST_MODEL, countdown
 
@@ -41,15 +44,20 @@ def main():
     parser.add_argument("--gain", type=float, default=1, help="Multiplie le volant : 1.25 = tourne 25 %% plus fort")
     parser.add_argument("--loin", action="store_true",
                         help="Avec --rule : ralentir jusqu'à 1,5 s avant un virage serré (model_virage_loin.pth)")
+    parser.add_argument("--correction", help="Modèle du RL du volant : corrige le volant, avec la règle et les vitesses de son entraînement")
     parser.add_argument("--km", type=float, default=0, help="S'arrêter après cette distance (0 : ne pas s'arrêter)")
     parser.add_argument("--route", default=ROUTE, help=f"Graine de la route choisie dans le jeu, notée dans le journal ({ROUTE})")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     args = parser.parse_args()
+    if args.correction and (args.rule or args.volant or args.gain != 1):
+        parser.error("--correction va sans --rule, --volant ni --gain")
+    if args.correction and not os.path.exists(args.correction):
+        parser.error(f"{args.correction} n'existe pas")
     if args.plus and not args.rule:
         parser.error("--plus va avec --rule")
-    if (args.droite or args.virage or args.frein_fort) and not args.rule:
-        parser.error("--droite, --virage et --frein-fort vont avec --rule")
+    if (args.droite or args.virage or args.frein_fort) and not args.rule and not args.correction:
+        parser.error("--droite, --virage et --frein-fort vont avec --rule ou --correction")
     if args.loin and not args.rule:
         parser.error("--loin va avec --rule : le RL n'a pas appris avec cette annonce")
     if args.volant and not os.path.exists(args.volant):
@@ -60,9 +68,16 @@ def main():
                                        strong_brake=args.frein_fort)
     config.base_straight = args.droite or config.base_straight
     config.base_turn = args.virage or config.base_turn
+    if args.correction:
+        saved = torch.load(args.correction, map_location="cpu", weights_only=False)
+        config = load_steer_config(saved["steer_config"])
+        config.base_straight = args.droite or config.base_straight
+        config.base_turn = args.virage or config.base_turn
+        policy = steer_policy()
+        policy.load_state_dict(saved["policy"])
     if config.base_turn >= config.base_straight:
         parser.error("La vitesse en virage doit être plus basse que celle en ligne droite")
-    if not args.rule:
+    if not args.rule and not args.correction:
         if not os.path.exists(args.model):
             raise SystemExit(f"{args.model} n'existe pas encore : lancez d'abord train_rl_vitesse.py.")
         saved = torch.load(args.model, map_location="cpu", weights_only=False)
@@ -75,7 +90,9 @@ def main():
         return (args.plus / config.offset_scale if args.rule else policy.act(torch.from_numpy(obs).unsqueeze(0), True)[0].item()), None
 
     name = "règle seule" + (f" {args.plus:+.0f} km/h" if args.plus else "") if args.rule else args.model
-    if args.droite or args.virage:
+    if args.correction:
+        name = f"{args.correction}, règle {config.base_straight:g}/{config.base_turn:g} km/h"
+    if args.rule and (args.droite or args.virage):
         name += f" {config.base_straight:g}/{config.base_turn:g} km/h"
     if args.frein_fort:
         name += ", frein fort"
@@ -88,8 +105,9 @@ def main():
     monitor = None
     if args.sim:
         from rl.speed_sim import ToyWorld
+        from rl.steer_sim import ToySteerWorld
 
-        world, control = ToyWorld(1), NoControl()
+        world, control = (ToySteerWorld if args.correction else ToyWorld)(1), NoControl()
         args.km = args.km or 3
     else:
         from rl.speed_game import GameWorld
@@ -107,7 +125,7 @@ def main():
         countdown()
 
     print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")
-    env = SpeedEnv(world, config)
+    env = (SteerEnv if args.correction else SpeedEnv)(world, config)
     env.monitor = monitor
     os.makedirs("journaux", exist_ok=True)
     path = os.path.join("journaux", time.strftime("rl_vitesse_%Y%m%d_%H%M%S.csv"))
@@ -133,7 +151,7 @@ def main():
                     print(f"Choc détecté à {km:.2f} km ({info['shock_loss']:.0f} km/h perdus)")
                 if info["exits"]:
                     print(f"Sortie détectée à {km:.2f} km ({info['kmh']:.0f} km/h)")
-                if len(infos) % 10 == 0:
+                if len(infos) % (40 if args.correction else 10) == 0:
                     print(f"{km:5.2f} km | {info['kmh']:3.0f} km/h | visé {info['target']:3.0f} "
                           f"(écart {info['offset']:+3.0f})")
                 if args.km and km >= args.km:

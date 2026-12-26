@@ -21,6 +21,7 @@ class SpeedDashboard(Dashboard):
         self.km = self.seconds = 0.0
         self.exits = self.respawns = self.shocks = 0
         self.values = None
+        self.steer = None  # RL du volant : (correction, correction maximale, place sur la route, points perdus au bord)
         self.points = deque(maxlen=self.speeds.maxlen)
         self.penalty_text, self.penalty_time = "", 0.0
         self.start_update()
@@ -38,6 +39,8 @@ class SpeedDashboard(Dashboard):
         """Appelée par SpeedEnv à chaque image. gained : points de vitesse ; penalty : points perdus ; shock : vitesse perdue
         dans un choc (km/h), ou 0."""
         self.values = (reading, speed, target, offset, gas, brake)
+        if self.steer is not None:  # Le RL du volant ne gagne rien avec la vitesse : il perd des points près du bord
+            gained = -self.steer[3]
         self.gained += gained
         self.lost += penalty
         self.points.append(gained / FRAME_TIME)
@@ -72,16 +75,23 @@ class SpeedDashboard(Dashboard):
     def _draw(self, status):
         image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
         draw, f = ImageDraw.Draw(image), self.fonts
-        draw.text((20, 14), "RL de vitesse : ce que fait l'IA", font=f["title"], fill=TEXT)
+        draw.text((20, 14), f"RL {'de vitesse' if self.steer is None else 'du volant'} : ce que fait l'IA", font=f["title"], fill=TEXT)
         draw.text((20, 44), status, font=f["text"], fill=MUTED)
 
         if self.values is not None:
             r, speed, target, offset, gas, brake = self.values
             # --- Le choix de l'IA
-            word = "comme la règle" if abs(offset) < 2 else "plus vite que la règle" if offset > 0 else "moins vite"
-            draw.text((20, 76), f"Choix de l'IA : {word}", font=f["bold"], fill=TEXT)
-            draw.text((440, 70), f"{offset:+.0f} km/h", font=f["big"], fill=ORANGE)
-            self._bar(draw, 20, 106, 520, 18, offset, -50, 50, ORANGE, centered=True)
+            if self.steer is None:
+                word = "comme la règle" if abs(offset) < 2 else "plus vite que la règle" if offset > 0 else "moins vite"
+                draw.text((20, 76), f"Choix de l'IA : {word}", font=f["bold"], fill=TEXT)
+                draw.text((440, 70), f"{offset:+.0f} km/h", font=f["big"], fill=ORANGE)
+                self._bar(draw, 20, 106, 520, 18, offset, -50, 50, ORANGE, centered=True)
+            else:
+                correction, most, position, _ = self.steer
+                word = "aucune" if abs(correction) < 0.02 else "vers la droite" if correction > 0 else "vers la gauche"
+                draw.text((20, 76), f"Correction du volant : {word}", font=f["bold"], fill=TEXT)
+                draw.text((440, 70), f"{correction:+.2f}", font=f["big"], fill=ORANGE)
+                self._bar(draw, 20, 106, 520, 18, correction, -most, most, ORANGE, centered=True)
             draw.text((20, 134), f"Vitesse {speed:.0f} km/h", font=f["bold"], fill=BLUE)
             draw.text((290, 134), f"Visée {target:.0f} km/h", font=f["bold"], fill=GREEN)
             self._bar(draw, 20, 160, 520, 18, speed, 0, MAX_KMH, BLUE)
@@ -101,6 +111,8 @@ class SpeedDashboard(Dashboard):
             # --- Route
             draw.line([20, 334, WIDTH - 20, 334], fill=LINE)
             draw.text((20, 342), "Route vue devant les roues", font=f["bold"], fill=TEXT)
+            if self.steer is not None:
+                draw.text((275, 342), f"place {self.steer[2]:+.1f}", font=f["text"], fill=MUTED)
             if min(r.road_left, r.road_right) < 0.5:
                 draw.text((400, 342), "HORS ROUTE", font=f["bold"], fill=RED)
             for i, (label, value) in enumerate((("gauche", r.road_left), ("droite", r.road_right))):
@@ -113,7 +125,10 @@ class SpeedDashboard(Dashboard):
         draw.text((20, 426), "Points de cette mise à jour", font=f["bold"], fill=TEXT)
         total = self.gained - self.lost
         draw.text((440, 422), f"{total:+.0f}", font=f["big"], fill=GREEN if total >= 0 else RED)
-        draw.text((20, 450), f"Vitesse : +{self.gained:.0f}", font=f["text"], fill=GREEN)
+        if self.steer is None:
+            draw.text((20, 450), f"Vitesse : +{self.gained:.0f}", font=f["text"], fill=GREEN)
+        else:
+            draw.text((20, 450), f"Près du bord : −{-self.gained:.0f}", font=f["text"], fill=ORANGE)
         draw.text((200, 450), f"Chocs et sorties : −{self.lost:.0f}", font=f["text"], fill=RED if self.lost else MUTED)
         if self.penalty_text:
             ago = self.seconds - self.penalty_time
@@ -134,7 +149,8 @@ class SpeedDashboard(Dashboard):
         speeds = np.array(self.speeds).reshape(-1, 2)
         self._chart(draw, 20, "Vitesse (bleu), visée (vert)", [(speeds[:, 1], GREEN), (speeds[:, 0], BLUE)], MAX_KMH,
                     (50, 100))
-        self._chart(draw, 320, "Points gagnés par seconde", [(np.array(self.points), ORANGE)], 2.6, (1, 2))
+        title = "Points gagnés par seconde" if self.steer is None else "Points perdus près du bord, par s"
+        self._chart(draw, 320, title, [(abs(np.array(self.points)), ORANGE)], 2.6, (1, 2))
 
         self.last_image = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
         cv2.imshow(WINDOW, self.last_image)
