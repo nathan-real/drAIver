@@ -1205,6 +1205,10 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 
 **Noms du dataset en anglais (demande de Nathan, 24/12) :** `foret` → `forest`, `pont` → `bridge`, `rapide` → `fast`, `vitesse` → `speed`, `retour` → `fast_recovery` (ratés dans `failed`). `driving` et `recovery` ne changent pas. Les catégories de `recorder.py` portent les mêmes noms que les dossiers. Les entrées plus anciennes gardent les anciens noms. **Chaque membre de l'équipe doit renommer ses dossiers de la même façon.**
 
+**Clips d'essai `fast_recovery` (26/12) :** 5 clips et 1 raté, tous lisibles, vitesse connue partout (80 à 128 km/h), 3 retours depuis la droite et 2 depuis la gauche. Ils sont courts (1,4 à 2,3 s), et 3 s'arrêtent avant que la voiture soit stabilisée. Sur ces 5 clips, `model_rapide.pth` braque du bon côté 88 % du temps, mais seulement à 62 % de la force de Nathan (erreur 0,29) : il lui manque bien ces situations. 5 clips seulement, donc ordre de grandeur.
+
+**Idée de Nathan : un RL pour le volant aussi.** Le premier (étape 18) apprenait direction et frein ensemble et avait un peu abîmé la direction. Version proposée : volant supervisé figé, le RL n'ajoute qu'une petite correction, vitesse fixée par la règle 105 / 70. À tester d'abord en simulation.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
