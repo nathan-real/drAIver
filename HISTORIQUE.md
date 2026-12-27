@@ -62,7 +62,7 @@ Objectifs par priorité :
 | 24 | 23/12/2026 | Apprendre de la conduite rapide de Nathan | Session de RL arrêtée à la mise à jour 74 (~90 km/h, mais score plafonné et même écart partout) ; `recorder.py rapide` enregistre images, manette et vitesse |
 | 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
 | 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chronos : plus rapide que la règle, mais 10 chocs en 6,5 km et 12 en 13 km, contre 0 |
-| 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; essai de 2 h dans le jeu : tendance favorable, mais pas de différence sûre |
+| 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; essai de 2 h, puis une nuit avec 5 boutons : aucun gain, piste arrêtée comme prévu |
 
 ---
 
@@ -1259,6 +1259,22 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 - **En simulation (3 graines) :** environ 25 chocs par 10 min sans correction, 0 avec. Comme la version précédente y arrivait aussi, cela ne prouve rien pour le jeu.
 - **Règle fixée avant la nuit :** 60 mises à jour, puis 2 h de comparaison. Gain sûr : chronos sur `6a461b66` et `fcd12842`. Sinon, on arrête le RL du volant et on garde la règle 105 / 70.
 
+**Résultat de la nuit (26/12, 23 h 47, au 27/12, 6 h 27 ; route `210b05da`, 60 mises à jour puis 80 relais) : aucun gain.** Selon la règle fixée avant la nuit, on arrête le RL du volant.
+
+| Sur 57 min de chaque | Sans correction | Avec correction | Écart (95 %) |
+|---|---|---|---|
+| Points perdus au bord, par min | 6,9 | 6,5 | −25 % à +19 % |
+| Temps hors route | 3,8 % | 3,6 % | −31 % à +28 % |
+| Chocs détectés, par 10 min | 2,5 (14) | 5,1 (29) | +17 % à +300 % |
+| Sorties longues | 2 | 1 | |
+
+- **La comparaison a surtout opposé le volant seul à lui-même.** Sans hasard, l'IA prend le bouton le plus probable, et c'était « rien » dans 99,3 % des cas. C'est une limite du programme : en apprentissage, avec le hasard, elle corrigeait encore ~16 % du temps.
+- **L'écart sur les chocs est donc sans doute surtout du hasard :** les corrections n'ont duré que ~25 s sur 57 min. Un nombre de chocs varie beaucoup, même sur une heure.
+- **Avec le hasard, elle ne faisait pas mieux non plus :** mises à jour 31 à 60, ~5,4 chocs par 10 min et ~3,9 % du temps hors route.
+- **Ce qu'elle a appris :** surtout à ne pas corriger, un peu à pousser à droite quand la voiture est à gauche, et à réduire le coup de volant en virage serré.
+- **Retards d'image :** 872 à la mise à jour 57 (~1 sur 5), 0,6 % en moyenne environ sur la nuit.
+- **Copie du modèle :** `archives/modeles/model_rl_steering_boutons.pth`.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
@@ -1269,7 +1285,7 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. RL du volant à 5 boutons (étape 27) : une seule nuit, puis 2 h de comparaison. Sans gain sûr, on arrête cette piste ;
+  2. RL du volant arrêté (étape 27) : aucun gain. Tester la règle 105 / 70 telle quelle dans 3 ou 4 autres conditions (nuit, météo, cartes) ;
   3. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
