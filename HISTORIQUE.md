@@ -1310,7 +1310,9 @@ Les points classent donc la règle devant l'ancien RL sur les deux routes. L'IA 
 - Un essai fait 3,3 km au lieu de 2 min 30 : à durée égale, la voiture la plus rapide verrait d'autres virages. Il part à l'arrêt, donc la règle de départ est un peu sous 0.
 - Même principe pour la comparaison finale. La seed de chaque essai est notée dans `trials.csv`.
 - `--test-relance` vérifie les menus ; `--test-hasard` conduit la règle deux fois sur chaque route, pour mesurer ce que l'idée apporte.
-- Testé sur un faux jeu fait avec les captures de Nathan, **pas encore dans le vrai jeu**. En simulation, le hasard baisse peu (±14 à ±12), car les accidents y sont surtout tirés au sort ; dans le jeu, les chocs reviennent souvent aux mêmes endroits.
+- **Menus testés dans le vrai jeu (28/12, 23 h 15) :** 10 relances sur 10 réussies, ~18 s chacune. Images de départ identiques pour une même seed (ressemblance 1,00), différentes sinon (0,44 à 0,74).
+- **Nuit sans surveillance :** menus bloqués, le programme réessaie pendant 10 min ; voiture qui ne peut plus repartir, la paire recommence sur une autre route.
+- La conduite avec ce programme n'a **pas encore été essayée dans le jeu**. En simulation, le hasard baisse peu (±14 à ±12), car les accidents y sont surtout tirés au sort ; dans le jeu, les chocs reviennent souvent aux mêmes endroits.
 
 **Simulation refaite avec cette version (6 graines) :** de −17 à −21 points par essai contre −24 pour la règle, et 0,4 à 0,5 accident par essai contre 1,8.
 

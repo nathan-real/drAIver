@@ -69,6 +69,14 @@ class WindowsHands:
         left, top, width, _ = self.fj.zone_jeu(self.hwnd)
         self.user32.SetCursorPos(left + width + 30, top + 30)
 
+    def take_focus(self):
+        """Redonne la main au jeu (une notification l'a prise) en cliquant sur le ciel. Seulement sur la route, sans menu."""
+        if self.user32.GetForegroundWindow() != self.hwnd:
+            _, _, width, height = self.fj.zone_jeu(self.hwnd)
+            self.click(width / 2, height * 0.12)
+            self.park()
+            time.sleep(0.3)
+
     def key(self, key, ctrl=False):
         from .windows_io import press_key
 
@@ -221,6 +229,7 @@ class GameMenus:
             if screen == "generation":
                 return
             if screen == "route":
+                self.hands.take_focus()
                 self.hands.key(KEY_ESCAPE)
                 self.sleep(0.6)  # Sans regarder Échap : c'est notre propre appui
             elif screen == "pause":

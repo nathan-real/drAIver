@@ -7,6 +7,7 @@ Points, réglages et raisons : rl/speed_settings.py. Méthode : rl/settings_trai
   uv run python lancer_jeu.py
   uv run python train_rl_reglages.py --test-relance 5                                      # 5 routes, 2 fois chacune, sans conduire
   uv run python train_rl_reglages.py --test-hasard 6                                       # la règle deux fois sur 6 routes, ~35 min
+  uv run python train_rl_reglages.py --test-hasard 6 --updates 14                           # les deux à la suite : une nuit, ~6 h
   uv run python train_rl_reglages.py --updates 2                                           # essai court, ~45 min
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json                 # la nuit : jusqu'à 14, ~5 h
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h
@@ -68,7 +69,7 @@ def test_restart(world, routes):
 def main():
     parser = argparse.ArgumentParser(description="RL des réglages de vitesse, volant bloqué")
     parser.add_argument("--resume", help="state.json d'une session à continuer")
-    parser.add_argument("--updates", type=int, default=14, help="Nombre total de mises à jour (~23 min chacune)")
+    parser.add_argument("--updates", type=int, help="Nombre total de mises à jour, ~23 min chacune (défaut : 14, ou 0 avec --test-hasard seul)")
     parser.add_argument("--compare", type=float, default=0, help="Comparaison finale avec la règle, en minutes (défaut : aucune)")
     parser.add_argument("--test-relance", type=int, default=0, metavar="N", help="Relance N routes deux fois, sans conduire")
     parser.add_argument("--test-hasard", type=int, default=0, metavar="N", help="Conduit la règle deux fois sur N routes")
@@ -77,6 +78,8 @@ def main():
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
+    if args.updates is None:
+        args.updates = 0 if args.test_hasard else 14
 
     state = run_dir = None
     if args.resume:

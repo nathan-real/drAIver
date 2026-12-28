@@ -182,6 +182,40 @@ def test_false_start_is_not_counted():
     assert len(starts) == 2 and result["respawns"] == 0
 
 
+def test_alone_at_night():
+    """Personne devant l'écran : menus bloqués puis route sans issue, la session va quand même au bout."""
+    from rl.env import RespawnError
+    from rl.menus import MenuError
+
+    class NobodyThere(NoControl):
+        def wait_resume(self):
+            raise AssertionError("le programme attend quelqu'un")
+
+    env, routes = SettingsEnv(RouteWorld(1)), []
+    real_start, real_reset, resets = env.world.start_route, env.reset, []
+
+    def start(seed=None):
+        routes.append(seed)
+        if len(routes) in (2, 3):
+            raise MenuError("bloqué")
+        return real_start(seed)
+
+    def reset():  # Deuxième essai : la voiture ne revient plus sur la route
+        resets.append(1)
+        if 2 <= len(resets) <= 6:
+            raise RespawnError("refusé")
+        return real_reset()
+
+    env.world.start_route, env.reset = start, reset
+    with tempfile.TemporaryDirectory() as folder:
+        state, _ = st.run(env, 1, 0, run_dir=folder, trial_km=0.05, control=NobodyThere(), repeat=3, **QUIET)
+        with open(os.path.join(folder, "trials.csv")) as file:
+            rows = [line.split(",") for line in file][1:]
+    kinds = [row[0] for row in rows]
+    assert kinds.count("luck") == 7 and kinds.count("abandoned") == 1 and kinds.count("train") == 8, kinds
+    assert len(state["centers"]) == 2
+
+
 def test_same_seed_same_road():
     world = RouteWorld(1)
     seed = world.start_route()

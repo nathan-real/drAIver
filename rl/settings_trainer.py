@@ -27,6 +27,8 @@ MIN_PAIRS = 8  # En dessous, les paires de relais sont trop peu nombreuses pour 
 STEP = 0.5  # Taille des pas : un gain net (1 écart-type des points) déplace d'un demi-écart d'essai
 MAX_STEP = 0.6  # Pas maximal par mise à jour et par réglage, en écarts d'essai
 
+MENU_RETRIES, MENU_WAIT_S = 10, 60.0  # Menus bloqués : 10 nouveaux essais, un par minute, avant d'attendre quelqu'un
+
 MEASURES = ["seconds", "km", "kmh", "shocks", "exits", "respawns", "lost", "points"]
 TRIAL_FIELDS = ["phase", "number", "side", "route", *NAMES, *MEASURES]
 
@@ -61,15 +63,42 @@ def learned(centers):
     return [float(v) for v in limited(np.mean(centers[len(centers) // 2 :], axis=0))]
 
 
+class BadRoute(Exception):
+    """La voiture ne peut plus repartir sur cette route (bug du jeu) : la paire d'essais recommence sur une autre."""
+
+
+class AloneControl:
+    """Le clavier, mais personne devant l'écran : si le programme demande de l'aide, on change de route au lieu d'attendre.
+    Une pause demandée avec Entrée attend normalement."""
+
+    def __init__(self, control):
+        self.control, self.paused = control, False
+
+    def __getattr__(self, name):  # Compteur F9...
+        return getattr(self.control, name)
+
+    def poll(self):
+        command = self.control.poll()
+        self.paused = command == "pause"
+        return command
+
+    def wait_resume(self):
+        if not self.paused:
+            raise BadRoute
+        self.paused = False
+        return self.control.wait_resume()
+
+
 class Driver:
     """Conduit un essai : relance la route par les menus, attend la voiture, puis roule `trial_km`."""
 
     def __init__(self, env, control, log, trial_km=TRIAL_KM):
-        self.env, self.control, self.log, self.trial_km = env, control, log, trial_km
+        self.env, self.log, self.trial_km = env, log, trial_km
+        self.person, self.control = control, AloneControl(control)
 
     def _start(self, route, status):
         """Route relancée et voiture prête. Si le jeu résiste, attend de l'aide plutôt que de fausser l'essai."""
-        env = self.env
+        env, failures = self.env, 0
         while True:
             try:
                 if env.monitor is not None:
@@ -78,10 +107,18 @@ class Driver:
                 return route, restart(env, self.control, self.log)
             except MenuError as error:
                 env.world.neutral()
+                failures += 1
+                if failures <= MENU_RETRIES:
+                    self.log(f"{error} Nouvel essai dans une minute ({failures}/{MENU_RETRIES}).")
+                    for _ in range(round(MENU_WAIT_S / 0.1)):
+                        if self.person.poll() == "stop":
+                            raise Stopped from None
+                        env.world.sleep(0.1)
+                    continue
                 self.log(f"\n{error}\nMettez le jeu sur la route ou au menu principal, puis appuyez sur Entrée (Échap : arrêt).")
                 if env.monitor is not None:
                     env.monitor.update(status="Bloqué dans les menus : voir le terminal")
-                if self.control.wait_resume() == "stop":
+                if self.person.wait_resume() == "stop":
                     raise Stopped from None
 
     def trial(self, settings, route, status):
@@ -105,6 +142,25 @@ class Driver:
                 if result["km"] >= self.trial_km or result["seconds"] >= MAX_TRIAL_S:
                     return {**result, "route": route}
             self.log("Essai recommencé sur la même route.")
+
+
+    def pairs(self, plans, done, record, abandon):
+        """Conduit `plans` [(réglages, texte)], deux par deux sur la même route, et ajoute les bilans à `done`.
+
+        Route impossible : le premier essai de la paire est abandonné aussi, et les deux recommencent ailleurs."""
+        while len(done) < len(plans):
+            settings, status = plans[len(done)]
+            second = len(done) % 2
+            try:
+                result = self.trial(settings, done[-1]["route"] if second else None, status)
+            except BadRoute:
+                self.env.world.neutral()
+                self.log("Route abandonnée : la voiture ne peut plus repartir. La paire recommence sur une autre route.")
+                if second:
+                    abandon(done.pop())
+                continue
+            done.append(result)
+            record(result)
 
 
 def write_json(data, path):
@@ -137,16 +193,23 @@ def train(driver, state, updates, run_dir, best_path=None):
     while len(state["centers"]) - 1 < updates:
         update, center = len(state["centers"]), state["centers"][-1]
         trials = plan(center, explore(state["seed"], update))
-        for number, (pair, sign, settings) in enumerate(trials):
-            if number < len(state["done"]):  # Déjà conduit avant une reprise
-                continue
-            route = state["done"][-1]["route"] if number % 2 else None  # Deuxième essai de la paire : même route
-            result = driver.trial(settings, route, f"Mise à jour {update}/{updates}, essai {number + 1}/{len(trials)}")
-            state["done"].append({"pair": pair, "sign": sign, "settings": settings, **result})
+        done = state["done"]
+
+        def save(result):
+            number = len(done)
+            pair, sign, settings = trials[number - 1]
+            result.update(pair=pair, sign=sign, settings=settings)
             _record(run_dir, "train", update, sign, settings, result)
             write_json(state, os.path.join(run_dir, "state.json"))
-            log(f"  {number + 1}/{len(trials)} | {result['route']} | {describe(settings)} | {result['kmh']:3.0f} km/h | chocs {result['shocks']} | "
-                f"sorties {result['exits']} | {result['points']:+6.1f} points")
+            log(f"  {number}/{len(trials)} | {result['route']} | {describe(settings)} | {result['kmh']:3.0f} km/h | "
+                f"chocs {result['shocks']} | sorties {result['exits']} | {result['points']:+6.1f} points")
+
+        def abandon(result):
+            _record(run_dir, "abandoned", update, result["sign"], result["settings"], result)
+            write_json(state, os.path.join(run_dir, "state.json"))
+
+        driver.pairs([(t[2], f"Mise à jour {update}/{updates}, essai {n}/{len(trials)}") for n, t in enumerate(trials, start=1)],
+                     done, save, abandon)
         by_side = {(t["pair"], t["sign"]): t for t in state["done"]}
         pairs = [(by_side[i, 1]["settings"], by_side[i, 1]["points"], by_side[i, -1]["settings"], by_side[i, -1]["points"])
                  for i in range(PAIRS)]
@@ -184,14 +247,18 @@ def compare(driver, settings, minutes, run_dir):
     order = [c for i in range(pairs) for c in ((0, 1) if i % 2 == 0 else (1, 0))]
     log(f"\nComparaison : {len(order)} relais. Règle 105 / 70 contre {describe(settings)}")
     try:
-        for number, use in enumerate(order, start=1):
-            name, chosen = ("APPRIS", tuple(settings)) if use else ("RÈGLE", START)
-            route = blocks[-1]["route"] if number % 2 == 0 else None
-            result = driver.trial(chosen, route, f"Comparaison {number}/{len(order)} : {name}")
-            blocks.append({"learned": use, **result})
-            _record(run_dir, "compare", number, use, chosen, result)
-            log(f"  {number:2d}/{len(order)} {name:6s} | {result['route']} | {result['kmh']:3.0f} km/h | chocs {result['shocks']} | "
-                f"sorties {result['exits']} | {result['points']:+6.1f} points")
+        def save(result):
+            number = len(blocks)
+            use = result["learned"] = order[number - 1]
+            _record(run_dir, "compare", number, use, settings if use else START, result)
+            log(f"  {number:2d}/{len(order)} {'APPRIS' if use else 'RÈGLE':6s} | {result['route']} | {result['kmh']:3.0f} km/h | "
+                f"chocs {result['shocks']} | sorties {result['exits']} | {result['points']:+6.1f} points")
+
+        def abandon(result):
+            _record(run_dir, "abandoned", 0, result["learned"], settings if result["learned"] else START, result)
+
+        driver.pairs([(tuple(settings) if use else START, f"Comparaison {n}/{len(order)} : {'APPRIS' if use else 'RÈGLE'}")
+                      for n, use in enumerate(order, start=1)], blocks, save, abandon)
     except (Stopped, KeyboardInterrupt):
         log("\nArrêt demandé : bilan des paires de relais terminées.")
     blocks = blocks[: len(blocks) // 2 * 2]
@@ -214,23 +281,26 @@ def compare(driver, settings, minutes, run_dir):
 
 def measure_luck(driver, routes, run_dir):
     """La même règle deux fois sur chaque route. Retourne (hasard entre routes, hasard sur la même route), en points."""
-    log, points = driver.log, []
+    log, done, stopped = driver.log, [], False
     log(f"\nMesure du hasard : la règle 105 / 70, deux fois sur {routes} routes.")
     try:
-        for number in range(1, routes + 1):
-            first = driver.trial(START, None, f"Route {number}/{routes}, passage 1/2")
-            _record(run_dir, "luck", number, 1, START, first)
-            second = driver.trial(START, first["route"], f"Route {number}/{routes}, passage 2/2")
-            _record(run_dir, "luck", number, 2, START, second)
-            points.append((first["points"], second["points"]))
-            log(f"  {number:2d}/{routes} | {first['route']} | {first['points']:+6.1f} puis {second['points']:+6.1f} points | "
-                f"chocs {first['shocks']} puis {second['shocks']}")
+        def save(result):
+            number, turn = (len(done) + 1) // 2, 2 - len(done) % 2
+            _record(run_dir, "luck", number, turn, START, result)
+            log(f"  {number:2d}/{routes} passage {turn} | {result['route']} | {result['kmh']:3.0f} km/h | chocs {result['shocks']} | "
+                f"sorties {result['exits']} | {result['points']:+6.1f} points")
+
+        driver.pairs([(START, f"Hasard : route {n}/{routes}, passage {turn}/2") for n in range(1, routes + 1) for turn in (1, 2)],
+                     done, save, lambda result: _record(run_dir, "abandoned", 0, 1, START, result))
     except (Stopped, KeyboardInterrupt):
-        log("\nArrêt demandé.")
-    if len(points) < 3:
+        stopped = True
+    points = [d["points"] for d in done[: len(done) // 2 * 2]]
+    if len(points) < 6:
         log("Il faut au moins 3 routes pour conclure.")
+        if stopped:
+            raise Stopped
         return None
-    p = np.array(points)
+    p = np.array(points).reshape(-1, 2)
     same = float(np.sqrt(np.mean((p[:, 0] - p[:, 1]) ** 2) / 2))
     everywhere = float(p.std(ddof=1))
     text = (f"Hasard d'un essai : ±{everywhere:.0f} points toutes routes confondues, ±{same:.0f} sur la même route.\n"
@@ -238,13 +308,15 @@ def measure_luck(driver, routes, run_dir):
     log(text)
     with open(os.path.join(run_dir, "hasard.txt"), "w", encoding="utf-8") as file:
         file.write(text + "\n")
+    if stopped:
+        raise Stopped
     return everywhere, same
 
 
 def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, state=None, best_path=None, trial_km=TRIAL_KM,
         repeat=0):
     """Apprentissage puis comparaison, dans la même session. Ferme le monde à la fin. Retourne (state, conclusion).
-    repeat : à la place, conduit deux fois la règle de départ sur `repeat` routes, pour mesurer le hasard."""
+    repeat : d'abord, conduit deux fois la règle de départ sur `repeat` routes, pour mesurer le hasard."""
     control = control or NoControl()
     run_dir = run_dir or os.path.join(RUNS_DIR, datetime.now().strftime("reglages_%Y%m%d_%H%M%S"))
     os.makedirs(run_dir, exist_ok=True)
@@ -254,7 +326,7 @@ def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, st
     driver, text = Driver(env, control, log, trial_km), None
     try:
         if repeat:
-            return state, measure_luck(driver, repeat, run_dir)
+            text = measure_luck(driver, repeat, run_dir)
         train(driver, state, updates, run_dir, best_path)
         if minutes and len(state["centers"]) > 1:
             text = compare(driver, learned(state["centers"]), minutes, run_dir)[1]

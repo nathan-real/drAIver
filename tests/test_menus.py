@@ -75,6 +75,9 @@ class FakeGame:
         elif key == ord("V") and self.focus:
             setattr(self, self.focus, self.clip)
 
+    def take_focus(self):
+        pass
+
     def park(self):
         pass
 

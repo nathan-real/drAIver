@@ -628,6 +628,7 @@ Version actuelle (étape 28 de l'historique). L'IA apprend 4 nombres : vitesse v
 uv run python lancer_jeu.py
 uv run python train_rl_reglages.py --test-relance 5                                      # vérifie les menus, sans conduire
 uv run python train_rl_reglages.py --test-hasard 6                                       # la règle deux fois sur 6 routes, ~35 min
+uv run python train_rl_reglages.py --test-hasard 6 --updates 14                           # les deux à la suite : une nuit, ~6 h
 uv run python train_rl_reglages.py --updates 2                                           # essai court, ~45 min
 uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json                 # une nuit : jusqu'à 14, ~5 h
 uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h
