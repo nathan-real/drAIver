@@ -49,6 +49,10 @@ class TargetSpeedRule:
         self.speed = None  # Vitesse retenue, sans les hausses impossibles
         self.fallback.reset()
 
+    def wanted(self, amount):
+        """Vitesse pour une force de virage de 0 (ligne droite) à 1 (virage serré)."""
+        return self.straight + amount * (self.turn - self.straight)
+
     def pedals(self, steering, ahead, kmh, offset=0.0, lowest=0.0, highest=250.0):
         """Retourne (accélérateur, frein). kmh : vitesse estimée, ou None si elle est inconnue.
 
@@ -59,7 +63,7 @@ class TargetSpeedRule:
 
         turn = max(abs(now), abs(coming))
         amount = min(max((turn - STEER_STRAIGHT) / (STEER_TURN - STEER_STRAIGHT), 0.0), 1.0)
-        wanted = self.straight + amount * (self.turn - self.straight)
+        wanted = self.wanted(amount)
         self.base = min(wanted, self.base + TARGET_RISE * FRAME_TIME)
         self.target = min(max(self.base + offset, lowest), highest)
         if kmh is None:

@@ -2,7 +2,7 @@
 
 Une IA qui regarde l'écran et conduit une voiture dans le jeu [Slow Roads](https://slowroads.io).
 
-Le programme capture l'écran 15 fois par seconde, envoie chaque image à un réseau de neurones qui décide de combien tourner, puis transmet cette décision au jeu via une manette virtuelle. L'accélérateur est fixe : l'IA gère uniquement la direction.
+Le programme capture l'écran 15 fois par seconde, envoie chaque image à un réseau de neurones qui décide de combien tourner, puis transmet cette décision au jeu via une manette virtuelle. Le réseau gère la direction ; la vitesse est fixe par défaut, ou réglée par une règle ou par l'apprentissage par renforcement (section 12).
 
 ---
 
@@ -471,6 +471,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 |---|---|
 | `rl/` | **Apprentissage par renforcement** : vision (route, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
 | `train_rl_vitesse.py`, `play_rl_vitesse.py` | RL de vitesse, volant bloqué : entraînement, puis conduite et mesure (`rl/speed_*.py`) |
+| `train_rl_reglages.py` | **RL des réglages de vitesse** : 4 nombres, essais de 2 min 30, puis comparaison avec la règle (`rl/speed_settings.py`, `rl/settings_*.py`). Chrono : `play_rl_vitesse.py --reglages model_rl_reglages.json` |
 | `train_rl_steering.py` | RL du volant : petite correction ajoutée au modèle supervisé, puis comparaison avec et sans (`rl/steer_*.py`). Chrono : `play_rl_vitesse.py --correction model_rl_steering.pth` |
 | `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant le RL |
 | `debug_vision.py` | **Affiche ce que la vision détecte** (route, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
@@ -515,7 +516,7 @@ model.py ───────┼──► train.py ──► model.pth, loss.pn
 
 ### Limites actuelles
 
-- **Accélérateur et frein :** l'IA ne les gère pas. L'accélérateur est fixe, et le frein jamais utilisé.
+- **Accélérateur et frein :** le modèle supervisé ne les gère pas. Une règle (`--target-speed`) ou le RL s'en charge.
 - **Mémoire :** le modèle regarde **une seule image à la fois**, sans mémoire des précédentes. Il ne perçoit donc ni la vitesse ni le mouvement.
 - **Reproduction des erreurs :** le modèle imite le conducteur, y compris ses imperfections, comme les coups de volant brusques.
 - **Récupération :** sur ces situations, la précision reste plus faible qu'en conduite normale.
@@ -610,6 +611,26 @@ Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix
 `play_rl_vitesse.py` écrit deux journaux : un par décision, et un par image (`*_images.csv`) pour régler la détection des chocs. Appuyer sur F9 à chaque choc contre une barrière permet de la vérifier, aussi pendant l'entraînement (journal `images.csv` de la session).
 
 **Route des mesures :** les temps sur 6,5 km se font sur la route de graine (seed) **`6a461b66`**, la même pour Nathan, la règle et le RL. La graine est notée dans chaque journal de `play_rl_vitesse.py`.
+
+### RL des réglages de vitesse
+
+Version actuelle (étape 28 de l'historique). L'IA apprend 4 nombres : vitesse visée en ligne droite, en virage moyen, en virage serré, et anticipation des virages. Elle garde chaque essai 2 min 30, essaie ensuite le réglage opposé, et se déplace vers le meilleur.
+
+| Situation | Points (1 point = 1 seconde) |
+|---|---|
+| Rouler à 78 km/h sur la route | 0 |
+| Rouler plus vite, ou moins vite | Les secondes gagnées ou perdues par rapport à 78 km/h |
+| Hors de la route des deux côtés, sortie longue, attente après la touche R | −1 par seconde |
+| Choc détecté, petit ou gros | −10 |
+| Sortie longue ou voiture bloquée | −10 (une seule fois si elle vient d'un choc) |
+
+```
+uv run python lancer_jeu.py
+uv run python train_rl_reglages.py --updates 2                                           # essai court, ~45 min
+uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json                 # une nuit : jusqu'à 14, ~5 h
+uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h
+uv run python play_rl_vitesse.py --reglages model_rl_reglages.json --km 6.5              # chrono
+```
 
 ### Ce qui reste à valider dans le vrai jeu
 

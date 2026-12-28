@@ -63,6 +63,7 @@ Objectifs par priorité :
 | 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
 | 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chronos : plus rapide que la règle, mais 10 chocs en 6,5 km et 12 en 13 km, contre 0 |
 | 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; essai de 2 h, puis une nuit avec 5 boutons : aucun gain, piste arrêtée comme prévu |
+| 28 | 28/12/2026 | RL des réglages : 4 nombres, essais de 2 min 30 | Cause de l'échec du RL de vitesse trouvée (essais d'1 s trop courts) ; nouveau RL codé, meilleur que la règle en simulation, **pas encore essayé dans le jeu** |
 
 ---
 
@@ -1275,18 +1276,50 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 - **Retards d'image :** 872 à la mise à jour 57 (~1 sur 5), 0,6 % en moyenne environ sur la nuit.
 - **Copie du modèle :** `archives/modeles/model_rl_steering_boutons.pth`.
 
+### Étape 28 : RL des réglages, avec des essais de 2 min 30
+
+**Date :** 28/12/2026 · **Auteur :** Nathan (décisions), Claude (analyse et code)
+
+**Pourquoi le RL de vitesse accélérait partout** (20 480 décisions de la nuit du 24/12, effet du hasard d'exploration sur les ~4 s suivantes) :
+- viser 10 km/h de plus pendant 1 s n'ajoute qu'environ 2 km/h en moyenne : la voiture n'a pas le temps de changer de vitesse ;
+- en virage serré, le gain de distance est net, mais l'effet sur les chocs est invisible (−0,001 choc, entre −0,012 et +0,011 à 95 %) ;
+- l'IA voyait donc ce que la vitesse rapporte, pas ce qu'elle coûte.
+
+**Ce qui a été fait :** `train_rl_reglages.py` (`rl/speed_settings.py`, `rl/settings_trainer.py`).
+- **4 réglages :** vitesse visée en ligne droite, en virage moyen, en virage serré, et anticipation des virages. Départ : exactement la règle 105 / 70 avec frein adouci.
+- **Essais de 2 min 30**, par paires opposées (réglage actuel + un écart, puis − le même écart). L'IA se déplace vers le meilleur côté. Méthode : PGPE, un gradient de politique dont le hasard porte sur les réglages et non sur chaque décision.
+- **Points en secondes :** distance / 78 km/h − temps écoulé − 10 s par choc ou sortie. 10 s : choix de Nathan.
+- **Comparaison** règle / réglage appris par relais, comme à l'étape 27, avec au moins 8 paires pour conclure.
+
+**La punition n'est pas plus forte qu'avant :** l'ancienne valait en moyenne ~13 s par choc à 78 km/h (10 s pour les plus petits). C'est la durée des essais qui change.
+
+**Vérification sur les anciens chronos** (nouveaux points par minute, chocs détectés / chocs signalés avec F9) :
+
+| Conduite | `6a461b66` | `fcd12842` |
+|---|---|---|
+| Règle 105 / 70, frein adouci | −6,1 / −0,1 | −1,1 / +0,9 |
+| RL de la nuit du 24/12 | −19,6 / −15,1 | −11,0 / −4,0 |
+| Règle 120 / 70 | | −5,1 / +1,2 |
+
+Les points classent donc la règle devant l'ancien RL sur les deux routes. L'IA apprend avec les chocs **détectés**, qui comprennent des frottements et de fausses alertes.
+
+**Résultat en simulation (6 graines, 18 mises à jour, puis 24 essais de mesure) :** de −12 à −19 points par essai, contre −24 pour la règle, et 0,1 à 0,6 accident par essai contre 2. Les 6 baissent la vitesse en virage serré (62 à 67 km/h). Ce monde n'est pas Slow Roads : cela vérifie le code et la méthode, pas le gain dans le jeu.
+
+**Règle fixée avant les essais :** un essai court, puis 2 nuits au plus (28 mises à jour), puis 2 h de comparaison. Gain sûr : chronos sur `6a461b66` et `fcd12842`. Sinon, on garde la règle 105 / 70 et on passe au rapport.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
-- **En cours :** RL de vitesse, volant bloqué (étape 20), première longue session rapide mais pleine de chocs (étape 22) ; chocs maintenant punis (étape 23), nouvelle session à lancer. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** RL des réglages de vitesse (étape 28), codé et testé en simulation, à essayer dans le jeu. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. RL du volant arrêté (étape 27) : aucun gain. Tester la règle 105 / 70 telle quelle dans 3 ou 4 autres conditions (nuit, météo, cartes) ;
-  3. vérifier la vision sur les ponts dès qu'on en trouve un.
+  2. essai court du RL des réglages, puis 2 nuits au plus et une comparaison de 2 h (étape 28) ;
+  3. RL du volant arrêté (étape 27) : aucun gain. Tester la règle 105 / 70 telle quelle dans 3 ou 4 autres conditions (nuit, météo, cartes) ;
+  4. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
 - **Plus tard :** adapter le système à Forza Horizon.
 
