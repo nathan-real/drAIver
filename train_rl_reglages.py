@@ -1,10 +1,13 @@
 """RL des réglages de vitesse : l'IA apprend 4 nombres (3 vitesses visées et l'anticipation des virages).
 
-Elle garde chaque essai 2 min 30, pour que ses chocs se voient, puis se déplace vers ce qui rapporte le plus.
+Elle garde chaque essai 3,3 km, pour que ses chocs se voient, puis se déplace vers ce qui rapporte le plus.
+Le programme relance lui-même les routes par les menus du jeu (rl/menus.py) : ne pas toucher à la souris.
 Points, réglages et raisons : rl/speed_settings.py. Méthode : rl/settings_trainer.py.
 
   uv run python lancer_jeu.py
-  uv run python train_rl_reglages.py --updates 2 --compare 0                               # essai court, ~45 min
+  uv run python train_rl_reglages.py --test-relance 5                                      # 5 routes, 2 fois chacune, sans conduire
+  uv run python train_rl_reglages.py --test-hasard 6                                       # la règle deux fois sur 6 routes, ~35 min
+  uv run python train_rl_reglages.py --updates 2                                           # essai court, ~45 min
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json                 # la nuit : jusqu'à 14, ~5 h
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h
   uv run python train_rl_reglages.py --sim --updates 4 --compare 10                        # sans le jeu, quelques secondes
@@ -16,21 +19,59 @@ play_rl_vitesse.py --reglages model_rl_reglages.json --km 6.5. Journaux : rl_run
 import argparse
 import json
 import os
+import time
 
+import cv2
+import numpy as np
 import torch
 
+from rl.menus import MenuError
 from rl.settings_trainer import KIND, run
 from rl.speed_settings import SettingsConfig, SettingsEnv
+from rl.speed_trainer import Stopped
 from train_rl_vitesse import countdown
 
 MODEL = "model_rl_reglages.json"
 
 
+def test_restart(world, routes):
+    """Relance chaque route deux fois et compare les images de départ, pour vérifier les menus avant une longue session."""
+    folder = os.path.join("captures_vision", time.strftime("relance_%Y%m%d_%H%M%S"))
+    os.makedirs(folder)
+    previous = None
+    try:
+        for number in range(1, routes + 1):
+            seed, images = None, []
+            for turn in (1, 2):
+                started = time.perf_counter()
+                seed = world.start_route(seed)
+                took = time.perf_counter() - started
+                world.sleep(1.0)
+                image = world.live.grab()
+                cv2.imwrite(os.path.join(folder, f"{number}_{turn}_{seed}.png"), image)
+                images.append(cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA).astype(float).ravel())
+                print(f"  {number}/{routes} passage {turn} | seed {seed} | {took:.0f} s")
+            same = np.corrcoef(images)[0, 1]
+            other = "" if previous is None else f" | avec la route précédente : {np.corrcoef(images[0], previous)[0, 1]:.2f}"
+            print(f"      ressemblance des deux départs : {same:.2f}{other}")
+            previous = images[0]
+        print(f"Relances réussies. Images à comparer à l'œil : {folder}")
+    except (MenuError, Stopped) as error:
+        print(f"Arrêt : {error or 'Échap'}")
+        cv2.imwrite(os.path.join(folder, "blocage.png"), world.live.grab())
+        print(f"Capture de l'écran bloqué : {folder}")
+    finally:
+        world.neutral()
+        world.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="RL des réglages de vitesse, volant bloqué")
     parser.add_argument("--resume", help="state.json d'une session à continuer")
-    parser.add_argument("--updates", type=int, default=14, help="Nombre total de mises à jour (~21 min chacune)")
+    parser.add_argument("--updates", type=int, default=14, help="Nombre total de mises à jour (~23 min chacune)")
     parser.add_argument("--compare", type=float, default=0, help="Comparaison finale avec la règle, en minutes (défaut : aucune)")
+    parser.add_argument("--test-relance", type=int, default=0, metavar="N", help="Relance N routes deux fois, sans conduire")
+    parser.add_argument("--test-hasard", type=int, default=0, metavar="N", help="Conduit la règle deux fois sur N routes")
     parser.add_argument("--output", help=f"Réglage enregistré (défaut : {MODEL}, rien avec --sim)")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
@@ -46,11 +87,13 @@ def main():
         run_dir = os.path.dirname(os.path.abspath(args.resume))
         print(f"Reprise après {len(state['centers']) - 1} mises à jour et {len(state['done'])} essais")
 
+    if args.sim and args.test_relance:
+        parser.error("--test-relance a besoin du jeu")
     config, monitor, control = SettingsConfig(), None, None
     if args.sim:
-        from rl.speed_sim import ToyWorld
+        from rl.speed_sim import RouteWorld
 
-        world, output = ToyWorld(args.seed), args.output
+        world, output = RouteWorld(args.seed), args.output
     else:
         from rl.speed_game import GameWorld
         from rl.windows_io import F9Control, keep_awake
@@ -64,9 +107,12 @@ def main():
                           far_model=config.far_model)
         control, output = F9Control(), args.output or MODEL
         countdown()
+    if args.test_relance:
+        return test_restart(world, args.test_relance)
     env = SettingsEnv(world, config)
     env.monitor = monitor
-    run(env, args.updates, args.compare, seed=args.seed, run_dir=run_dir, control=control, state=state, best_path=output)
+    run(env, args.updates, args.compare, seed=args.seed, run_dir=run_dir, control=control, state=state, best_path=output,
+        repeat=args.test_hasard)
     if monitor is not None:
         monitor.close()
 

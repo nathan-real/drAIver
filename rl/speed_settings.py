@@ -1,4 +1,4 @@
-"""RL des réglages de vitesse : l'IA choisit 4 nombres et les garde pendant tout un essai de 2 min 30.
+"""RL des réglages de vitesse : l'IA choisit 4 nombres et les garde pendant tout un essai de 3,3 km (~2 min 30).
 
 Pourquoi (HISTORIQUE, étape 28) : le RL précédent changeait d'écart au hasard chaque seconde. En 1 s, la voiture n'a pas le
 temps de changer de vitesse : l'IA voyait la distance gagnée, jamais les chocs causés. Ici, un réglage dure assez longtemps
@@ -9,6 +9,7 @@ compte deux fois plus, donc la voiture ralentit plus tôt ; 0,5 = deux fois moin
 
 Points d'un essai, en SECONDES gagnées par rapport à une voiture qui roulerait à 78 km/h sans choc :
     points = distance / 78 km/h  -  temps écoulé  -  10 s par choc ou sortie
+Un essai part à l'arrêt : même la règle de départ perd donc quelques secondes, les mêmes pour tous les essais.
 Le temps passé hors route ou à repartir après la touche R compte, mais la distance hors route ne rapporte rien.
 """
 

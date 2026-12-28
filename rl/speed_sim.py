@@ -100,3 +100,26 @@ class ToyWorld:
         left = 0.0 if self.time < self.edge_until else road
         return Reading(here[2] + noise[0], coming[2] + noise[1], max(0.0, self.kmh + self.rng.normal(0, 3)), left, road,
                        change=1.0 if self.kmh < 1 else 20.0, features=features)
+
+
+class RouteWorld(ToyWorld):
+    """ToyWorld avec des routes qu'on peut relancer, comme avec la seed du jeu. Les accidents, eux, gardent leur hasard."""
+
+    def __init__(self, seed=0, hills=True):
+        self.road_rng = np.random.default_rng([seed, 1])
+        super().__init__(seed, hills)
+
+    def _extend(self):
+        usual, self.rng = self.rng, self.road_rng
+        super()._extend()
+        self.rng = usual
+
+    def start_route(self, seed=None):
+        seed = seed or f"{self.rng.integers(2**32):08x}"
+        self.road_rng = np.random.default_rng(int(seed, 16))
+        self.kmh = self.distance = 0.0
+        self.off_until = self.edge_until = -1.0
+        self.segments = []
+        self._extend()
+        self.time += 10  # Menus et chargement
+        return seed

@@ -471,7 +471,7 @@ Le vrai test se fait dans le jeu, car un bon score sur des images enregistrées 
 |---|---|
 | `rl/` | **Apprentissage par renforcement** : vision (route, vitesse), récompenses, environnement, réseau acteur-critique, PPO, simulateur de test (voir la section 12) |
 | `train_rl_vitesse.py`, `play_rl_vitesse.py` | RL de vitesse, volant bloqué : entraînement, puis conduite et mesure (`rl/speed_*.py`) |
-| `train_rl_reglages.py` | **RL des réglages de vitesse** : 4 nombres, essais de 2 min 30, puis comparaison avec la règle (`rl/speed_settings.py`, `rl/settings_*.py`). Chrono : `play_rl_vitesse.py --reglages model_rl_reglages.json` |
+| `train_rl_reglages.py` | **RL des réglages de vitesse** : 4 nombres, essais de 3,3 km, puis comparaison avec la règle (`rl/speed_settings.py`, `rl/settings_*.py`, `rl/menus.py`). Chrono : `play_rl_vitesse.py --reglages model_rl_reglages.json` |
 | `train_rl_steering.py` | RL du volant : petite correction ajoutée au modèle supervisé, puis comparaison avec et sans (`rl/steer_*.py`). Chrono : `play_rl_vitesse.py --correction model_rl_steering.pth` |
 | `calibrate.py` | **Calibration** de la couleur de la route et de l'échelle de vitesse, à faire avant le RL |
 | `debug_vision.py` | **Affiche ce que la vision détecte** (route, vitesse, bande vue par le réseau), pour vérifier et régler ; F8 enregistre une capture |
@@ -614,7 +614,7 @@ Une fenêtre de suivi s'ouvre à droite du jeu (`rl/speed_dashboard.py`) : choix
 
 ### RL des réglages de vitesse
 
-Version actuelle (étape 28 de l'historique). L'IA apprend 4 nombres : vitesse visée en ligne droite, en virage moyen, en virage serré, et anticipation des virages. Elle garde chaque essai 2 min 30, essaie ensuite le réglage opposé, et se déplace vers le meilleur.
+Version actuelle (étape 28 de l'historique). L'IA apprend 4 nombres : vitesse visée en ligne droite, en virage moyen, en virage serré, et anticipation des virages. Elle garde chaque essai 3,3 km, essaie ensuite le réglage opposé sur la même route, et se déplace vers le meilleur. Chaque paire d'essais a une nouvelle route, relancée par les menus du jeu (`rl/menus.py`) : ne pas toucher à la souris pendant ce temps.
 
 | Situation | Points (1 point = 1 seconde) |
 |---|---|
@@ -626,6 +626,8 @@ Version actuelle (étape 28 de l'historique). L'IA apprend 4 nombres : vitesse v
 
 ```
 uv run python lancer_jeu.py
+uv run python train_rl_reglages.py --test-relance 5                                      # vérifie les menus, sans conduire
+uv run python train_rl_reglages.py --test-hasard 6                                       # la règle deux fois sur 6 routes, ~35 min
 uv run python train_rl_reglages.py --updates 2                                           # essai court, ~45 min
 uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json                 # une nuit : jusqu'à 14, ~5 h
 uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h

@@ -14,7 +14,7 @@ import numpy as np  # noqa: E402
 import rl.settings_trainer as st  # noqa: E402
 from rl.speed_env import Reading, SpeedEnv  # noqa: E402
 from rl.speed_settings import START, SettingsConfig, SettingsEnv, SettingsRule, limited, measure  # noqa: E402
-from rl.speed_sim import ToyWorld  # noqa: E402
+from rl.speed_sim import RouteWorld, ToyWorld  # noqa: E402
 from rl.speed_trainer import NoControl  # noqa: E402
 
 QUIET = {"log": lambda *a: None}
@@ -135,17 +135,20 @@ class StopAfter(NoControl):
 def test_session_resumes_where_it_stopped():
     with tempfile.TemporaryDirectory() as folder:
         best = os.path.join(folder, "best.json")
-        options = {"run_dir": folder, "trial_s": 20, "best_path": best, **QUIET}
-        state, _ = st.run(SettingsEnv(ToyWorld(1)), 2, 0, control=StopAfter(1500), **options)
+        options = {"run_dir": folder, "trial_km": 0.4, "best_path": best, **QUIET}
+        state, _ = st.run(SettingsEnv(RouteWorld(1)), 2, 0, control=StopAfter(1500), **options)
         done = len(state["done"])
         assert len(state["centers"]) == 1 and 0 < done < 8
         with open(os.path.join(folder, "state.json"), encoding="utf-8") as file:
             saved = json.load(file)
         assert len(saved["done"]) == done
-        state, text = st.run(SettingsEnv(ToyWorld(2)), 2, 3, state=saved, **options)
+        state, text = st.run(SettingsEnv(RouteWorld(2)), 2, 2, state=saved, **options)
         assert len(state["centers"]) == 3 and text
         with open(os.path.join(folder, "trials.csv")) as file:
-            assert sum(line.startswith("train") for line in file) == 16
+            rows = [line.split(",") for line in file if line.startswith("train")]
+        assert len(rows) == 16
+        routes = [row[3] for row in rows]  # Même route dans une paire, même à la reprise ; jamais deux fois la même ensuite
+        assert routes[::2] == routes[1::2] and len(set(routes)) == 8
         assert np.allclose(st.load_settings(best), st.learned(state["centers"]), atol=0.01)
         assert os.path.exists(os.path.join(folder, "progress.png"))
 
@@ -155,18 +158,53 @@ def test_pause_restarts_the_trial():
         def poll(self):
             return "pause" if super().poll() else None
 
-    env = SettingsEnv(ToyWorld(1))
-    result = st.Driver(env, PauseOnce(400), lambda *a: None, 30).trial(START, "")
-    assert 30 <= result["seconds"] < 32
+    env, routes = SettingsEnv(RouteWorld(1)), []
+    real = env.world.start_route
+    env.world.start_route = lambda seed=None: routes.append(real(seed)) or routes[-1]
+    result = st.Driver(env, PauseOnce(200), lambda *a: None, 0.5).trial(START, None, "")
+    assert 0.5 <= result["km"] < 0.55 and len(routes) == 2 and routes[0] == routes[1] == result["route"]
+
+
+def test_false_start_is_not_counted():
+    env = SettingsEnv(RouteWorld(1))
+    starts, real_read = [], env.world.read
+    real = env.world.start_route
+    env.world.start_route = lambda seed=None: starts.append(1) or real(seed)
+
+    def read():  # Premier départ : l'image ne bouge pas
+        r = real_read()
+        if len(starts) == 1:
+            r.change, r.kmh = 0.0, 0.0
+        return r
+
+    env.world.read = read
+    result = st.Driver(env, NoControl(), lambda *a: None, 0.3).trial(START, None, "")
+    assert len(starts) == 2 and result["respawns"] == 0
+
+
+def test_same_seed_same_road():
+    world = RouteWorld(1)
+    seed = world.start_route()
+    first = list(world.segments)
+    assert world.start_route() != seed and world.segments != first
+    assert world.start_route(seed) == seed and world.segments == first
+
+
+def test_luck():
+    with tempfile.TemporaryDirectory() as folder:
+        _, luck = st.run(SettingsEnv(RouteWorld(3)), 0, 0, run_dir=folder, trial_km=0.5, repeat=4, **QUIET)
+        assert luck[0] > 0 and luck[1] >= 0 and os.path.exists(os.path.join(folder, "hasard.txt"))
 
 
 def test_dashboard():
     from rl.speed_dashboard import SpeedDashboard
 
-    env = SettingsEnv(Track(speed=lambda i: 97.5))
+    world = Track(speed=lambda i: 97.5)
+    world.start_route = lambda seed=None: "0000abcd"
+    env = SettingsEnv(world)
     env.monitor = SpeedDashboard()
-    st.Driver(env, NoControl(), lambda *a: None, 20).trial(START, "Essai")
-    assert abs(env.monitor.gained - 5) < 0.5, env.monitor.gained
+    result = st.Driver(env, NoControl(), lambda *a: None, 0.5).trial(START, None, "Essai")
+    assert abs(env.monitor.gained - result["points"]) < 0.5 and result["points"] > 4, (env.monitor.gained, result)
     env.monitor.close()
 
 

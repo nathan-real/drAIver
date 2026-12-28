@@ -87,7 +87,7 @@ class SpeedDashboard(Dashboard):
             r, speed, target, offset, gas, brake = self.values
             # --- Le choix de l'IA
             if self.settings is not None:
-                draw.text((20, 72), "Réglages essayés (gardés 2 min 30)", font=f["bold"], fill=TEXT)
+                draw.text((20, 72), "Réglages essayés (gardés 3,3 km)", font=f["bold"], fill=TEXT)
                 draw.text((20, 100), self.settings, font=f["text"], fill=ORANGE)
             elif self.steer is None:
                 word = "comme la règle" if abs(offset) < 2 else "plus vite que la règle" if offset > 0 else "moins vite"

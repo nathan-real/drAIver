@@ -1287,7 +1287,7 @@ Le choc (12,3 km) vient du volant, comme l'a vu Nathan. Sur une route annoncée 
 
 **Ce qui a été fait :** `train_rl_reglages.py` (`rl/speed_settings.py`, `rl/settings_trainer.py`).
 - **4 réglages :** vitesse visée en ligne droite, en virage moyen, en virage serré, et anticipation des virages. Départ : exactement la règle 105 / 70 avec frein adouci.
-- **Essais de 2 min 30**, par paires opposées (réglage actuel + un écart, puis − le même écart). L'IA se déplace vers le meilleur côté. Méthode : PGPE, un gradient de politique dont le hasard porte sur les réglages et non sur chaque décision.
+- **Essais longs** (2 min 30 au départ, 3,3 km ensuite), par paires opposées (réglage actuel + un écart, puis − le même écart). L'IA se déplace vers le meilleur côté. Méthode : PGPE, un gradient de politique dont le hasard porte sur les réglages et non sur chaque décision.
 - **Points en secondes :** distance / 78 km/h − temps écoulé − 10 s par choc ou sortie. 10 s : choix de Nathan.
 - **Comparaison** règle / réglage appris par relais, comme à l'étape 27, avec au moins 8 paires pour conclure.
 
@@ -1305,7 +1305,16 @@ Les points classent donc la règle devant l'ancien RL sur les deux routes. L'IA 
 
 **Résultat en simulation (6 graines, 18 mises à jour, puis 24 essais de mesure) :** de −12 à −19 points par essai, contre −24 pour la règle, et 0,1 à 0,6 accident par essai contre 2. Les 6 baissent la vitesse en virage serré (62 à 67 km/h). Ce monde n'est pas Slow Roads : cela vérifie le code et la méthode, pas le gain dans le jeu.
 
-**Règle fixée avant les essais :** un essai court, puis 2 nuits au plus (28 mises à jour), puis 2 h de comparaison. Gain sûr : chronos sur `6a461b66` et `fcd12842`. Sinon, on garde la règle 105 / 70 et on passe au rapport.
+**Même route pour les deux essais d'une paire (idée de Nathan, 28/12 au soir) :** le premier code comparait deux morceaux de route différents. Sur la nuit du 24/12, le hasard d'un morceau de 2 min 30 est de ±15 à 18 points, et deux morceaux voisins ne se ressemblent pas plus que deux morceaux pris au hasard.
+- `rl/menus.py` relance la route par les menus du jeu : nouvelle seed pour chaque paire, puis la même à 0 km pour le deuxième essai. Boutons cherchés dans l'image ; seed et km recopiés et vérifiés avant « générer ». Les routes de mesure ne sont jamais tirées.
+- Un essai fait 3,3 km au lieu de 2 min 30 : à durée égale, la voiture la plus rapide verrait d'autres virages. Il part à l'arrêt, donc la règle de départ est un peu sous 0.
+- Même principe pour la comparaison finale. La seed de chaque essai est notée dans `trials.csv`.
+- `--test-relance` vérifie les menus ; `--test-hasard` conduit la règle deux fois sur chaque route, pour mesurer ce que l'idée apporte.
+- Testé sur un faux jeu fait avec les captures de Nathan, **pas encore dans le vrai jeu**. En simulation, le hasard baisse peu (±14 à ±12), car les accidents y sont surtout tirés au sort ; dans le jeu, les chocs reviennent souvent aux mêmes endroits.
+
+**Simulation refaite avec cette version (6 graines) :** de −17 à −21 points par essai contre −24 pour la règle, et 0,4 à 0,5 accident par essai contre 1,8.
+
+**Règle fixée avant les essais :** test des menus, mesure du hasard, puis un essai court, puis 2 nuits au plus (28 mises à jour), puis 2 h de comparaison. Gain sûr : chronos sur `6a461b66` et `fcd12842`. Sinon, on garde la règle 105 / 70 et on passe au rapport.
 
 ## Où en est le projet
 

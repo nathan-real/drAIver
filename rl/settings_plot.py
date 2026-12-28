@@ -11,7 +11,7 @@ def save_plot(state, path):
     axes = figure.subplots(2, 3).ravel()
     x = [r["update"] for r in state["rows"]]
     for axis, name, title in zip(axes, ("points", "kmh", "accidents"),
-                                 ("Points par minute (0 = 78 km/h sans choc)", "Vitesse moyenne (km/h)",
+                                 ("Points par essai (0 = 78 km/h sans choc)", "Vitesse moyenne (km/h)",
                                   "Chocs et sorties par 10 min")):
         axis.plot(x, [r[name] for r in state["rows"]], marker="o")
         axis.set_title(title)

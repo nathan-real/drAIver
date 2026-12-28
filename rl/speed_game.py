@@ -105,6 +105,7 @@ class GameWorld:
             self.hwnd = fenetre_jeu.trouver_fenetre()
         self.live, self.pad = live, pad
         self.steering_gain = steering_gain
+        self.menus = None
         self.neutral, self.respawn = pad.neutral, pad.respawn
 
     def _load(self, path):
@@ -142,6 +143,17 @@ class GameWorld:
                                      time.perf_counter(), SpeedReading(0.0, 0))  # Vitesse : voir vitesse_image.py
         return Reading(float(values[0]), announced, self.live.speed(), road.road_left, road.road_right,
                        change, values[2:], road.position)
+
+    def start_route(self, seed=None):
+        """Relance la route `seed` à 0 km par les menus du jeu, ou une nouvelle si None. Retourne sa seed."""
+        if self.menus is None:
+            from .menus import GameMenus, WindowsHands
+
+            self.menus = GameMenus(self.live.grab, WindowsHands(self.hwnd))
+        self.neutral()
+        seed = self.menus.start_route(seed)
+        self.previous = None
+        return seed
 
     def covered_by(self):
         import fenetre_jeu
