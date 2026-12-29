@@ -63,7 +63,7 @@ Objectifs par priorité :
 | 25 | 23/12/2026 | Voir les virages plus loin, RL à deux réglages | `--loin` : 7 chocs contre 8, vitesse d'entrée presque inchangée ; deux réglages moins bons qu'un seul en simulation, nuit de RL annulée |
 | 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chronos : plus rapide que la règle, mais 10 chocs en 6,5 km et 12 en 13 km, contre 0 |
 | 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; essai de 2 h, puis une nuit avec 5 boutons : aucun gain, piste arrêtée comme prévu |
-| 28 | 28/12/2026 | RL des réglages : 4 nombres, essais de 2 min 30 | Cause de l'échec du RL de vitesse trouvée (essais d'1 s trop courts) ; nouveau RL codé, meilleur que la règle en simulation, **pas encore essayé dans le jeu** |
+| 28 | 28/12/2026 | RL des réglages : 4 nombres, essais de 2 min 30 | Cause de l'échec du RL de vitesse trouvée (essais d'1 s trop courts) ; nouveau RL codé, meilleur que la règle en simulation ; première nuit dans le jeu : plus rapide (88 contre 81 km/h), gain en points **à confirmer par la comparaison** |
 
 ---
 
@@ -1312,23 +1312,34 @@ Les points classent donc la règle devant l'ancien RL sur les deux routes. L'IA 
 - `--test-relance` vérifie les menus ; `--test-hasard` conduit la règle deux fois sur chaque route, pour mesurer ce que l'idée apporte.
 - **Menus testés dans le vrai jeu (28/12, 23 h 15) :** 10 relances sur 10 réussies, ~18 s chacune. Images de départ identiques pour une même seed (ressemblance 1,00), différentes sinon (0,44 à 0,74).
 - **Nuit sans surveillance :** menus bloqués, le programme réessaie pendant 10 min ; voiture qui ne peut plus repartir, la paire recommence sur une autre route.
-- La conduite avec ce programme n'a **pas encore été essayée dans le jeu**. En simulation, le hasard baisse peu (±14 à ±12), car les accidents y sont surtout tirés au sort ; dans le jeu, les chocs reviennent souvent aux mêmes endroits.
+- En simulation, le hasard baisse peu (±14 à ±12), car les accidents y sont surtout tirés au sort ; dans le jeu, les chocs reviennent souvent aux mêmes endroits.
 
 **Simulation refaite avec cette version (6 graines) :** de −17 à −21 points par essai contre −24 pour la règle, et 0,4 à 0,5 accident par essai contre 1,8.
 
 **Règle fixée avant les essais :** test des menus, mesure du hasard, puis un essai court, puis 2 nuits au plus (28 mises à jour), puis 2 h de comparaison. Gain sûr : chronos sur `6a461b66` et `fcd12842`. Sinon, on garde la règle 105 / 70 et on passe au rapport.
+
+**Première nuit dans le jeu (28 au 29/12, 23 h 28 à 4 h 59, `reglages_20261228_232748`) :** 12 essais de la règle, puis 14 mises à jour (112 essais, 56 routes), sans aucune intervention.
+- **Hasard :** ±8 points toutes routes confondues, ±8 sur la même route (6 routes seulement). Le temps se répète bien d'un passage à l'autre, les chocs non.
+- **Réglage appris** (moyenne de la 2e moitié) : 106,7 / 93,2 / 85,4 km/h, anticipation 1,06. Seule la vitesse en virage serré a beaucoup changé (70 au départ).
+- **Effet mesuré dans les paires**, pour +8 km/h visés en virage serré : +7 points (95 % : +3 à +11), surtout grâce au temps (−4,7 s). Ligne droite, virage moyen et anticipation : aucun effet sûr sur les points.
+- **Par tranche de vitesse en virage serré** (sans la route `593b8d2f`) : 55-70 : −15 points ; 70-76 : −5 ; 76-80 : +4 ; 80-84 : +9 ; 84-88 : +4 ; 88-96 : +4. Les tranches au-dessus de 76 ne se départagent pas. Au-dessus de 88, les chocs de 17 km/h ou plus sont nettement plus fréquents (1,2 par essai, contre 0,1 à 0,5 entre 76 et 88).
+- **Contre la règle, comparaison indirecte** (routes différentes) : 34 essais proches du réglage appris font 88 km/h, 1,2 accident par essai et +5 ± 4 points ; la règle, 81 km/h, 0,7 accident et −1 ± 4. Le gain n'est donc pas prouvé.
+- **Il dépend du prix d'un choc :** à 20 s au lieu de 10, les deux se valent (−6 contre −8).
+- **Route `593b8d2f` :** 9 respawns en deux essais, −112 et −124 points. Les deux côtés de la paire sont touchés, donc peu d'effet sur l'apprentissage.
+
+**Suite décidée après cette nuit :** comparaison directe de 4 h sur les mêmes routes avant toute deuxième nuit.
 
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
-- **En cours :** RL des réglages de vitesse (étape 28), codé et testé en simulation, à essayer dans le jeu. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** RL des réglages de vitesse (étape 28), une nuit faite dans le jeu, gain à confirmer par la comparaison directe avec la règle. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. essai court du RL des réglages, puis 2 nuits au plus et une comparaison de 2 h (étape 28) ;
+  2. comparaison de 4 h entre la règle et le réglage appris, puis chronos sur les routes de mesure si le gain est sûr (étape 28) ;
   3. RL du volant arrêté (étape 27) : aucun gain. Tester la règle 105 / 70 telle quelle dans 3 ou 4 autres conditions (nuit, météo, cartes) ;
   4. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).

@@ -1,0 +1,10 @@
+{
+ "kind": "reglages",
+ "settings": {
+  "straight": 106.65,
+  "middle": 93.21,
+  "turn": 85.4,
+  "anticipation": 1.06
+ },
+ "updates": 14
+}
