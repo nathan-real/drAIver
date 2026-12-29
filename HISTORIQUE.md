@@ -1367,6 +1367,18 @@ Une route gagnée, une perdue, total identique (+6) : deux trajets ne suffisent 
 
 **Détecter les chocs au son (idée de Nathan, 29/12) :** dans les menus du jeu, on peut couper tous les sons sauf les collisions, et le son est plus fort quand l'impact l'est. `son_jeu.py` écoute la sortie son du PC et affiche chaque bruit (force, durée). `play_rl_vitesse.py` note maintenant le son à chaque image (colonne `sound`) et garde l'enregistrement en `.wav`. L'écoute fonctionne sur ce PC, mais n'a **pas encore entendu un choc du jeu**. Les points du RL ne changent pas pour l'instant : le seuil sera choisi en comparant le son avec les F9.
 
+**Premier test du son (Nathan à la manette, volume à 50, 13 bruits) :**
+
+| Situation | Force du son |
+|---|---|
+| Route, pont, touche R | aucun bruit |
+| Roues hors de la route (bruit de vent) | 0,002 à 0,008 |
+| Frottement contre une barrière | 0,033 à 0,047 |
+| Choc modéré | 0,057 (« vraiment trop doux »), 0,125 et 0,188 |
+| Gros choc | 0,226 à 0,312 |
+
+Les groupes ne se chevauchent pas, mais il n'y a que 3 essais par groupe. Le bruit dure aussi longtemps que le frottement. Seuil envisagé : 0,05, à vérifier sur un chrono avec F9, à la vitesse de l'IA.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
