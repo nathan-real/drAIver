@@ -87,11 +87,9 @@ class ImageLog:
     """Journal détaillé, une ligne par image : permet de régler la détection des chocs avec les appuis sur F9."""
 
     FIELDS = ["t", "kmh", "target", "gas", "brake", "steering", "ahead", "road_left", "road_right", "shock", "exits", "correction",
-              "position", "f9", "sound"]
+              "position", "sound", "f9"]
 
-    def __init__(self, path, clock, control, sound=None):
-        """sound : écoute du jeu (son_jeu.GameSound), ou None."""
-        self.sound = sound
+    def __init__(self, path, clock, control):
         self.file = open(path, "w", newline="")
         self.writer = csv.writer(self.file)
         self.writer.writerow(self.FIELDS)
@@ -99,7 +97,7 @@ class ImageLog:
 
     def __call__(self, values):
         self.writer.writerow([round(self.clock() - self.started, 3), *(round(float(v), 3) for v in values),
-                              getattr(self.control, "seen", 0), round(self.sound.take(), 4) if self.sound else ""])
+                              getattr(self.control, "seen", 0)])
 
     def close(self):
         self.file.close()

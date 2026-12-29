@@ -21,6 +21,10 @@ BLOCK = 480  # 10 ms : un choc est très bref
 QUIET = 0.002  # En dessous, silence (1 = son le plus fort possible)
 END_S = 0.3  # Silence qui termine un bruit
 
+# Mesuré par Nathan le 29/12/2026, volume du jeu à 50 : vent 0,002 à 0,008, frottements 0,033 à 0,047, chocs modérés 0,057 à
+# 0,188, gros chocs 0,226 à 0,312. Sur un chrono de l'IA, les 5 chocs signalés avec F9 vont de 0,134 à 0,259.
+SCRAPE, SHOCK, HARD = 0.02, 0.05, 0.2
+
 
 def level(block):
     """Force d'un morceau de son, de 0 à 1 (moyenne quadratique)."""
@@ -44,6 +48,35 @@ class Noises:
             self.current = None
             return start, last - start + BLOCK / RATE, peak
         return None
+
+
+class SoundLost(Exception):
+    """On n'entend plus le jeu : continuer ferait croire à l'IA qu'il n'y a jamais de choc."""
+
+
+class Contacts:
+    """Prix des contacts avec une barrière, d'après la force du son. Un contact est payé une seule fois, au prix de son
+    moment le plus fort : un frottement qui devient un gros choc coûte le prix du gros choc, pas la somme."""
+
+    def __init__(self, scrape, shock, hard, end_frames=5):
+        self.prices, self.end_frames = ((HARD, hard), (SHOCK, shock), (SCRAPE, scrape)), end_frames
+        self.reset()
+
+    def reset(self):
+        self.peak, self.silent = 0.0, 0
+
+    def price(self, strength):
+        return next((price for limit, price in self.prices if strength >= limit), 0.0)
+
+    def step(self, strength):
+        """À appeler à chaque image. Retourne (points perdus en plus, nouveau frottement ?, nouveau choc ?)."""
+        if strength < SCRAPE:
+            self.silent += 1
+            if self.silent >= self.end_frames:
+                self.peak = 0.0
+            return 0.0, False, False
+        before, self.peak, self.silent = self.peak, max(self.peak, strength), 0
+        return self.price(self.peak) - self.price(before), before < SCRAPE, before < SHOCK <= self.peak
 
 
 def loopback():

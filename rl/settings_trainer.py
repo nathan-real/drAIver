@@ -13,6 +13,8 @@ from datetime import datetime
 
 import numpy as np
 
+from son_jeu import QUIET, SoundLost
+
 from .config import RUNS_DIR
 from .menus import MenuError
 from .settings_plot import save_plot
@@ -20,6 +22,7 @@ from .speed_settings import NAMES, REFERENCE_KMH, SPREAD, START, describe, limit
 from .speed_trainer import ImageLog, LoopGuard, NoControl, Stopped, _append, drive, replace_file, restart
 
 KIND = "reglages"
+POINTS = "son"  # Les points d'avant le 29/12/2026 (chocs devinés à la vitesse) ne se mélangent pas avec ceux-ci
 PAIRS = 4  # Paires d'essais par mise à jour : 8 essais, ~20 min
 TRIAL_KM = 3.3  # Même distance pour tous : à durée égale, la voiture la plus rapide verrait d'autres virages
 MAX_TRIAL_S = 360.0  # Voiture bloquée quelque part : l'essai s'arrête, avec tous les points perdus
@@ -27,9 +30,11 @@ MIN_PAIRS = 8  # En dessous, les paires de relais sont trop peu nombreuses pour 
 STEP = 0.5  # Taille des pas : un gain net (1 écart-type des points) déplace d'un demi-écart d'essai
 MAX_STEP = 0.6  # Pas maximal par mise à jour et par réglage, en écarts d'essai
 
+SILENT_TRIALS = 8  # Essais de suite sans le moindre bruit, même le vent hors de la route : le son est sans doute coupé
+
 MENU_RETRIES, MENU_WAIT_S = 10, 60.0  # Menus bloqués : 10 nouveaux essais, un par minute, avant d'attendre quelqu'un
 
-MEASURES = ["seconds", "km", "kmh", "shocks", "exits", "respawns", "lost", "points"]
+MEASURES = ["seconds", "km", "kmh", "shocks", "scrapes", "loudest", "exits", "respawns", "lost", "points"]
 TRIAL_FIELDS = ["phase", "number", "side", "route", *NAMES, *MEASURES]
 
 
@@ -95,6 +100,7 @@ class Driver:
     def __init__(self, env, control, log, trial_km=TRIAL_KM):
         self.env, self.log, self.trial_km = env, log, trial_km
         self.person, self.control = control, AloneControl(control)
+        self.silent = 0
 
     def _start(self, route, status):
         """Route relancée et voiture prête. Si le jeu résiste, attend de l'aide plutôt que de fausser l'essai."""
@@ -140,9 +146,16 @@ class Driver:
                     false_starts += 1  # La voiture n'a jamais démarré : menu resté ouvert ? Ce n'est pas la faute du réglage
                     break
                 if result["km"] >= self.trial_km or result["seconds"] >= MAX_TRIAL_S:
+                    self._check_sound(result)
                     return {**result, "route": route}
             self.log("Essai recommencé sur la même route.")
 
+    def _check_sound(self, result):
+        if self.env.sound is None:
+            return
+        self.silent = 0 if result["loudest"] >= QUIET else self.silent + 1
+        if self.silent >= SILENT_TRIALS:
+            raise SoundLost(f"Aucun bruit pendant {SILENT_TRIALS} essais : le son du jeu est coupé, ou sort ailleurs.")
 
     def pairs(self, plans, done, record, abandon):
         """Conduit `plans` [(réglages, texte)], deux par deux sur la même route, et ajoute les bilans à `done`.
@@ -202,7 +215,7 @@ def train(driver, state, updates, run_dir, best_path=None):
             _record(run_dir, "train", update, sign, settings, result)
             write_json(state, os.path.join(run_dir, "state.json"))
             log(f"  {number}/{len(trials)} | {result['route']} | {describe(settings)} | {result['kmh']:3.0f} km/h | "
-                f"chocs {result['shocks']} | sorties {result['exits']} | {result['points']:+6.1f} points")
+                f"chocs {result['shocks']} | frott. {result['scrapes']} | sorties {result['exits']} | {result['points']:+6.1f} points")
 
         def abandon(result):
             _record(run_dir, "abandoned", update, result["sign"], result["settings"], result)
@@ -252,7 +265,7 @@ def compare(driver, settings, minutes, run_dir):
             use = result["learned"] = order[number - 1]
             _record(run_dir, "compare", number, use, settings if use else START, result)
             log(f"  {number:2d}/{len(order)} {'APPRIS' if use else 'RÈGLE':6s} | {result['route']} | {result['kmh']:3.0f} km/h | "
-                f"chocs {result['shocks']} | sorties {result['exits']} | {result['points']:+6.1f} points")
+                f"chocs {result['shocks']} | frott. {result['scrapes']} | sorties {result['exits']} | {result['points']:+6.1f} points")
 
         def abandon(result):
             _record(run_dir, "abandoned", 0, result["learned"], settings if result["learned"] else START, result)
@@ -287,7 +300,7 @@ def measure_luck(driver, routes, run_dir):
         def save(result):
             number, turn = (len(done) + 1) // 2, 2 - len(done) % 2
             _record(run_dir, "luck", number, turn, START, result)
-            log(f"  {number:2d}/{routes} passage {turn} | {result['route']} | {result['kmh']:3.0f} km/h | chocs {result['shocks']} | "
+            log(f"  {number:2d}/{routes} passage {turn} | {result['route']} | {result['kmh']:3.0f} km/h | chocs {result['shocks']} | frott. {result['scrapes']} | "
                 f"sorties {result['exits']} | {result['points']:+6.1f} points")
 
         driver.pairs([(START, f"Hasard : route {n}/{routes}, passage {turn}/2") for n in range(1, routes + 1) for turn in (1, 2)],
@@ -314,13 +327,14 @@ def measure_luck(driver, routes, run_dir):
 
 
 def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, state=None, best_path=None, trial_km=TRIAL_KM,
-        repeat=0):
+        repeat=0, start=START):
     """Apprentissage puis comparaison, dans la même session. Ferme le monde à la fin. Retourne (state, conclusion).
+    start : réglages de départ d'une nouvelle session.
     repeat : d'abord, conduit deux fois la règle de départ sur `repeat` routes, pour mesurer le hasard."""
     control = control or NoControl()
     run_dir = run_dir or os.path.join(RUNS_DIR, datetime.now().strftime("reglages_%Y%m%d_%H%M%S"))
     os.makedirs(run_dir, exist_ok=True)
-    state = state or {"kind": KIND, "seed": seed, "centers": [list(START)], "done": [], "rows": []}
+    state = state or {"kind": KIND, "points": POINTS, "seed": seed, "centers": [list(start)], "done": [], "rows": []}
     log(f"Dossier de la session : {run_dir}\nEntrée : pause / reprise. Échap : arrêt propre.")
     images = env.trace = ImageLog(os.path.join(run_dir, time.strftime("images_%Y%m%d_%H%M%S.csv")), env.world.clock, control)
     driver, text = Driver(env, control, log, trial_km), None
@@ -328,10 +342,12 @@ def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, st
         if repeat:
             text = measure_luck(driver, repeat, run_dir)
         train(driver, state, updates, run_dir, best_path)
-        if minutes and len(state["centers"]) > 1:
+        if minutes and tuple(learned(state["centers"])) != START:
             text = compare(driver, learned(state["centers"]), minutes, run_dir)[1]
     except (Stopped, KeyboardInterrupt):
         log("\nArrêt demandé.")
+    except SoundLost as error:
+        log(f"\nArrêt : {error}")
     finally:
         env.trace = None
         images.close()

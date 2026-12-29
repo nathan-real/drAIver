@@ -8,7 +8,8 @@ Les 4 réglages : vitesse visée en ligne droite, en virage moyen, en virage ser
 compte deux fois plus, donc la voiture ralentit plus tôt ; 0,5 = deux fois moins).
 
 Points d'un essai, en SECONDES gagnées par rapport à une voiture qui roulerait à 78 km/h sans choc :
-    points = distance / 78 km/h  -  temps écoulé  -  10 s par choc ou sortie
+    points = distance / 78 km/h  -  temps écoulé  -  2 s par frottement, 10 par choc, 15 par gros choc, 10 par sortie
+Les contacts sont ENTENDUS (son_jeu.py) ; sans le son (tests), un choc est deviné à la vitesse et coûte 10 s.
 Un essai part à l'arrêt : même la règle de départ perd donc quelques secondes, les mêmes pour tous les essais.
 Le temps passé hors route ou à repartir après la touche R compte, mais la distance hors route ne rapporte rien.
 """
@@ -92,6 +93,7 @@ def measure(infos, seconds):
     metres = sum(i["progress"] for i in infos) * POINT_FRAMES * FRAME_TIME * 100 / 3.6
     lost = sum(i["penalty"] for i in infos)
     return {"seconds": seconds, "km": metres / 1000, "kmh": metres / seconds * 3.6,
-            "shocks": sum(i["shocks"] for i in infos), "exits": sum(i["exits"] for i in infos),
+            "shocks": sum(i["shocks"] for i in infos), "scrapes": max(0, sum(i["contacts"] - i["shocks"] for i in infos)),  # Jamais devenus un choc
+            "loudest": max((i["loudest"] for i in infos), default=0.0), "exits": sum(i["exits"] for i in infos),
             "respawns": sum(bool(i["reason"]) for i in infos), "lost": lost,
             "points": metres / (REFERENCE_KMH / 3.6) - seconds - lost}

@@ -13,6 +13,7 @@ Points, réglages et raisons : rl/speed_settings.py. Méthode : rl/settings_trai
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h
   uv run python train_rl_reglages.py --sim --updates 4 --compare 10                        # sans le jeu, quelques secondes
 
+Dans le jeu : couper tous les sons sauf les collisions, volume à 50 (son_jeu.py). Une notification compterait comme un choc.
 Entrée = pause / reprise, Échap = arrêt propre. Réglage appris : model_rl_reglages.json, à chronométrer avec
 play_rl_vitesse.py --reglages model_rl_reglages.json --km 6.5. Journaux : rl_runs/reglages_<date>/.
 """
@@ -27,9 +28,10 @@ import numpy as np
 import torch
 
 from rl.menus import MenuError
-from rl.settings_trainer import KIND, run
-from rl.speed_settings import SettingsConfig, SettingsEnv
+from rl.settings_trainer import KIND, POINTS, load_settings, run
+from rl.speed_settings import START, SettingsConfig, SettingsEnv
 from rl.speed_trainer import Stopped
+from son_jeu import GameSound
 from train_rl_vitesse import countdown
 
 MODEL = "model_rl_reglages.json"
@@ -69,6 +71,7 @@ def test_restart(world, routes):
 def main():
     parser = argparse.ArgumentParser(description="RL des réglages de vitesse, volant bloqué")
     parser.add_argument("--resume", help="state.json d'une session à continuer")
+    parser.add_argument("--depart", help="Nouvelle session à partir de réglages déjà appris (model_rl_reglages.json)")
     parser.add_argument("--updates", type=int, help="Nombre total de mises à jour, ~23 min chacune (défaut : 14, ou 0 avec --test-hasard seul)")
     parser.add_argument("--compare", type=float, default=0, help="Comparaison finale avec la règle, en minutes (défaut : aucune)")
     parser.add_argument("--test-relance", type=int, default=0, metavar="N", help="Relance N routes deux fois, sans conduire")
@@ -81,12 +84,18 @@ def main():
     if args.updates is None:
         args.updates = 0 if args.test_hasard else 14
 
+    if args.resume and args.depart:
+        parser.error("--resume garde déjà ses réglages : ne pas ajouter --depart")
+    start = load_settings(args.depart) if args.depart else START
     state = run_dir = None
     if args.resume:
         with open(args.resume, encoding="utf-8") as file:
             state = json.load(file)
         if state.get("kind") != KIND:
             raise SystemExit("Cette session n'est pas un RL des réglages.")
+        if state.get("points") != POINTS:
+            raise SystemExit("Cette session date d'avant l'écoute des chocs : ses points ne se comparent plus. "
+                             "Nouvelle session à partir de ses réglages : --depart model_rl_reglages.json")
         run_dir = os.path.dirname(os.path.abspath(args.resume))
         print(f"Reprise après {len(state['centers']) - 1} mises à jour et {len(state['done'])} essais")
 
@@ -114,8 +123,14 @@ def main():
         return test_restart(world, args.test_relance)
     env = SettingsEnv(world, config)
     env.monitor = monitor
+    env.sound = world.sound if args.sim else GameSound()
+    if env.sound.error:
+        env.close()
+        raise SystemExit(f"Impossible d'écouter le son du jeu : {env.sound.error}")
+    print(f"Son écouté : {env.sound.name}. Seulement les collisions, volume du jeu à 50, PC silencieux.")
     run(env, args.updates, args.compare, seed=args.seed, run_dir=run_dir, control=control, state=state, best_path=output,
-        repeat=args.test_hasard)
+        repeat=args.test_hasard, start=start)
+    env.sound.close()
     if monitor is not None:
         monitor.close()
 

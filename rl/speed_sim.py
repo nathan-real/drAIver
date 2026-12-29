@@ -15,6 +15,22 @@ ANNOUNCE_M = 14.0  # Distance à laquelle un virage est annoncé (~0,6 s à 80 k
 SEE_M = 40.0  # Distance à laquelle on voit s'il est facile ou difficile
 
 
+class ToySound:
+    """Le son des chocs du petit monde, comme son_jeu.GameSound."""
+
+    name, error = "simulation", None
+
+    def __init__(self):
+        self.peak = 0.0
+
+    def take(self):
+        peak, self.peak = self.peak, 0.0
+        return peak
+
+    def close(self):
+        pass
+
+
 class ToyWorld:
     def __init__(self, seed=0, hills=True):
         self.rng = np.random.default_rng(seed)
@@ -25,6 +41,7 @@ class ToyWorld:
         self.off_until = -1.0
         self.respawns = self.hits = self.leaves = 0  # Vrais chocs et vraies sorties, pour vérifier l'IA
         self.edge_until = -1.0  # Roues dans l'herbe ou contre la barrière, sans quitter la route
+        self.sound = ToySound()
         self.segments = []  # (début, fin, braquage signé, vitesse maximale)
         self._extend()
 
@@ -78,7 +95,9 @@ class ToyWorld:
         if excess > 0 and self.time >= self.off_until and self.rng.random() < 0.02 * excess * FRAME_TIME * 5:
             if self.rng.random() < 0.7:  # Barrière : grosse perte de vitesse, la voiture reste sur la route
                 self.hits += 1
-                self.kmh -= min(self.kmh, self.rng.uniform(18, 50))
+                hit = self.rng.uniform(18, 50)
+                self.kmh -= min(self.kmh, hit)
+                self.sound.peak = max(self.sound.peak, hit / 150)  # 0,12 à 0,33
                 self.edge_until = self.time + 0.4
             else:
                 self.leaves += 1

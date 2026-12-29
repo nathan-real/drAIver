@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from rl.speed_trainer import ImageLog, NoControl  # noqa: E402
-from son_jeu import BLOCK, RATE, GameSound, Noises, level  # noqa: E402
+from son_jeu import BLOCK, RATE, Contacts, GameSound, Noises, level  # noqa: E402
 
 
 class FakeStream:
@@ -52,10 +52,10 @@ def test_listening_and_log():
         path = os.path.join(folder, "son.wav")
         sound = GameSound(path, source=lambda: ("faux", FakeStream()))
         time.sleep(0.3)
-        log = ImageLog(os.path.join(folder, "images.csv"), time.perf_counter, NoControl(), sound)
-        log([0.0] * 12)
+        log = ImageLog(os.path.join(folder, "images.csv"), time.perf_counter, NoControl())
+        log([0.0] * 12 + [sound.take()])
         time.sleep(0.05)
-        log([0.0] * 12)
+        log([0.0] * 12 + [sound.take()])
         log.close()
         sound.close()
         with open(os.path.join(folder, "images.csv"), encoding="utf-8") as file:
@@ -64,6 +64,14 @@ def test_listening_and_log():
         with wave.open(path) as file:
             samples = np.frombuffer(file.readframes(file.getnframes()), dtype="<i2")
         assert file.getframerate() == RATE and samples.max() == 16383
+
+
+def test_contacts_are_paid_once():
+    contacts = Contacts(2, 10, 15)
+    strengths = [0.008, 0.03, 0.03, 0.12, 0.25, 0.1, 0, 0, 0.1, 0, 0, 0, 0, 0, 0.04, 0, 0, 0, 0, 0, 0.1]
+    steps = [contacts.step(s) for s in strengths]
+    assert [s[0] for s in steps if s[0]] == [2, 8, 5, 2, 10]  # Un gros choc (15 en tout), un frottement, un choc
+    assert sum(s[1] for s in steps) == 3 and sum(s[2] for s in steps) == 2
 
 
 def test_broken_sound_card():

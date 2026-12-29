@@ -1379,6 +1379,22 @@ Une route gagnée, une perdue, total identique (+6) : deux trajets ne suffisent 
 
 Les groupes ne se chevauchent pas, mais il n'y a que 3 essais par groupe. Le bruit dure aussi longtemps que le frottement. Seuil envisagé : 0,05, à vérifier sur un chrono avec F9, à la vitesse de l'IA.
 
+**Deuxième test, l'IA au volant (29/12, `6a461b66`, 6,5 km, réglage appris, journal `rl_vitesse_20261229_212702`) :** 4 min 30, 87 km/h, 5 chocs signalés avec F9, aucune sortie.
+
+| | Chocs F9 retrouvés | Alertes sans F9 |
+|---|---|---|
+| Son | **5 sur 5** (force 0,134 à 0,259) | 1 (force 0,164, vitesse 91 → 82 : sans doute un vrai choc oublié) |
+| Ancien détecteur (vitesse) | 2 sur 5 | 3 |
+
+Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, mais l'écart est net : **le son remplace l'ancien détecteur dans le RL des réglages et dans les chronos.**
+
+**Nouveaux points (prix choisis avec Nathan) :** frottement (0,02 et plus) 2 s, choc (0,05 et plus) 10 s, gros choc (0,2 et plus) 15 s, sortie 10 s. Un contact est payé une fois, au prix de son moment le plus fort ; un choc et une sortie dans le même accident, au prix du plus cher. Avec ces prix, ce trajet perd 70 s de points, soit −39 au total ; la règle 105 / 70 avait fait −2 sur cette route (0 choc F9, un trajet, avant l'écoute du son).
+
+**Conséquences :**
+- Sur ce trajet, l'ancien détecteur a manqué 4 chocs sur 6. La comparaison des 47 routes reste valable pour le temps, **pas pour les chocs** : elle est à refaire avec le son.
+- Les anciennes sessions ne se reprennent plus (`--resume` refuse). `--depart model_rl_reglages.json` commence une nouvelle session à partir des réglages appris.
+- L'apprentissage s'arrête si le son n'est plus écouté, ou après 8 essais sans aucun bruit.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*

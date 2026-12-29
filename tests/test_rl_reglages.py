@@ -97,6 +97,54 @@ def test_one_accident_is_paid_once():
     assert left["exits"] == 1 and left["respawns"] == 1 and left["lost"] == 10 and left["points"] < -12, left
 
 
+class Heard:
+    """Son écrit d'avance : une force par image."""
+
+    name, error = "test", None
+
+    def __init__(self, strengths, always=0.0):
+        self.strengths, self.always, self.frame = strengths, always, -1
+
+    def take(self):
+        self.frame += 1
+        return self.strengths.get(self.frame, self.always)
+
+
+def heard_points(world, strengths, always=0.0):
+    env = SettingsEnv(world)
+    env.sound = Heard(strengths, always)
+    env.reset()
+    infos = []
+    while sum(i["frames"] for i in infos) < 600:
+        infos.append(env.step(0.0)[3])
+        if infos[-1]["reason"]:
+            env.reset()
+    return measure(infos, sum(i["frames"] for i in infos) / 15)
+
+
+def test_heard_contacts():
+    result = heard_points(Track(), {100: 0.03, 101: 0.04, 200: 0.1, 300: 0.15, 302: 0.3})
+    assert result["lost"] == 2 + 10 + 15 and result["shocks"] == 2 and result["scrapes"] == 1, result
+    # Le son décide seul : l'ancien détecteur aurait vu un choc ici
+    quiet = heard_points(Track(road=lambda i: 0.0 if 200 <= i < 212 else 1.0, speed=lambda i: 78.0 if i < 203 else 45.0), {})
+    assert quiet["lost"] == 0 and quiet["shocks"] == 0, quiet
+    # Choc et sortie dans le même accident : le plus cher des deux
+    for strength, price in ((0.03, 10), (0.1, 10), (0.3, 15)):
+        both = heard_points(Track(road=lambda i: 0.0 if 200 <= i < 235 else 1.0), {195: strength})
+        assert both["exits"] == 1 and both["lost"] == price, (strength, both)
+
+
+def test_stops_when_the_game_is_no_longer_heard():
+    messages = []
+    with tempfile.TemporaryDirectory() as folder:
+        for sound in (Heard({}), Heard({}, float("nan"))):  # Son coupé ; carte son débranchée
+            env = SettingsEnv(RouteWorld(1))
+            env.sound = sound
+            state, _ = st.run(env, 5, 0, run_dir=folder, trial_km=0.2, log=messages.append)
+            assert len(state["centers"]) <= 2
+    assert sum("Arrêt :" in str(m) for m in messages) == 2, messages[-3:]
+
+
 def test_improve_goes_the_right_way():
     """Points simulés : meilleur réglage à 95 / 80 / 80 / 1,3, avec le hasard mesuré en simulation."""
     rng, goal, center = np.random.default_rng(1), np.array((95, 80, 80, 1.3)), list(START)

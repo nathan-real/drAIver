@@ -27,6 +27,8 @@ from vitesse_visee import MAX_SPEED_RISE, TargetSpeedRule
 
 from .config import FRAME_TIME
 from .env import RespawnError
+from son_jeu import Contacts, SoundLost
+
 from .speed_shock import RoadSpeed, ShockDetector
 
 N_FEATURES = 100  # Description de la route : 50 valeurs internes de model.pth + 50 de model_virage.pth
@@ -92,6 +94,11 @@ class SpeedConfig:
     stuck_frames: int = 45  # ~3 s sans que l'image bouge
     grace_frames: int = 45  # Après R : 3 s pour démarrer et retrouver sa place, sans sortie comptée
 
+    # Contacts entendus (son_jeu.py), quand le son du jeu est écouté : ils remplacent alors les chocs devinés à la vitesse
+    sound_scrape: float = 2.0
+    sound_shock: float = 10.0
+    sound_hard: float = 15.0
+
     # Respawn et déblocage, mêmes valeurs que EnvConfig
     respawn_settle_s: float = 1.2
     respawn_retries: int = 3
@@ -127,6 +134,8 @@ class SpeedEnv:
         self.config = config or SpeedConfig()
         self.rule = TargetSpeedRule(self.config.base_straight, self.config.base_turn)
         self.shocks = ShockDetector(self.config.shock_share, self.config.shock_floor, self.config.shock_min_loss)
+        self.sound = None  # son_jeu.GameSound : les chocs sont alors entendus, et non plus devinés à la vitesse
+        self.contacts = Contacts(self.config.sound_scrape, self.config.sound_shock, self.config.sound_hard)
         self.road_speed = RoadSpeed()
         self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.correction = 0.0  # Ajoutée au volant par le RL du volant (rl/steer_env.py) ; toujours 0 ici
@@ -237,6 +246,9 @@ class SpeedEnv:
             raise RespawnError(f"La voiture n'est pas revenue sur la route après {cfg.respawn_retries} essais.")
         self.rule.reset()
         self.shocks.reset()
+        self.contacts.reset()
+        if self.sound is not None:
+            self.sound.take()  # Oublie les bruits d'avant
         self.road_speed.reset()
         self.raw_speed, self.pedals = None, (0.0, 0.0)
         self.offset = 0.0
@@ -280,6 +292,7 @@ class SpeedEnv:
             frames = cfg.turn_frames if turn else cfg.straight_frames
         progress, speeds, targets, brakes = 0.0, [], [], []
         exits, shocks, shock_loss, penalty, reason = 0, 0, 0.0, 0.0, ""
+        contacts, loudest = 0, 0.0
 
         for frame in range(1, frames + 1):
             r, speed, gas, brake = self._frame()
@@ -298,7 +311,22 @@ class SpeedEnv:
 
             out = self.both_off >= cfg.exit_both_frames or self.one_off >= cfg.exit_one_frames
             lost = self.shocks.step(self.raw_speed, gas, brake, left_off or right_off)
-            if lost and self.frames_since_respawn > cfg.grace_frames:
+            heard, alert = np.nan, lost
+            if self.sound is not None:
+                heard = self.sound.take()
+                if np.isnan(heard):
+                    raise SoundLost(f"Le son du jeu n'est plus écouté : {self.sound.error}")
+                loudest = max(loudest, heard)
+                extra, contact, shock = self.contacts.step(heard)
+                contacts += contact
+                shocks += shock
+                alert = heard if shock else 0.0
+                if extra:
+                    paid = cfg.exit_penalty if self.since_exit <= cfg.respawn_frames else 0.0
+                    total = self.contacts.price(self.contacts.peak)
+                    lost_points += max(0.0, total - paid) - max(0.0, total - extra - paid)
+                    self.since_shock = 0
+            elif lost and self.frames_since_respawn > cfg.grace_frames:
                 shocks += 1
                 shock_loss = max(shock_loss, lost)
                 # Sortie déjà payée pendant le même accident : seulement le complément
@@ -327,7 +355,7 @@ class SpeedEnv:
             # Un choc qui finit en sortie ou en blocage : on ne paie que le complément, pas deux fois
             recent = self.last_shock_penalty if self.since_shock <= cfg.respawn_frames + cfg.stuck_frames else 0.0
             if lost_points:
-                self.last_shock_penalty = lost_points
+                self.last_shock_penalty = lost_points if self.sound is None else self.contacts.price(self.contacts.peak)
             if new_exits:
                 self.since_exit = 0
                 lost_points += max(0.0, cfg.exit_penalty * new_exits - max(recent, lost_points))
@@ -335,10 +363,10 @@ class SpeedEnv:
             penalty += lost_points
             if self.trace is not None:
                 self.trace((self.raw_speed or 0.0, self.rule.target, gas, brake, r.steering, r.ahead, r.road_left, r.road_right, lost,
-                            new_exits, self.correction, np.nan if r.position is None else r.position))
+                            new_exits, self.correction, np.nan if r.position is None else r.position, heard))
             if self.monitor is not None:
                 self.monitor.frame(r, speed, self.rule.target, self.offset, gas, brake,
-                                   points / POINT_FRAMES, lost_points, new_exits, reason, lost)
+                                   points / POINT_FRAMES, lost_points, new_exits, reason, alert)
             if reason:
                 break
             if cfg.two_settings:
@@ -349,7 +377,7 @@ class SpeedEnv:
                 self.in_turn = turn
 
         reward = progress / POINT_FRAMES - penalty
-        info = {"reason": reason, "exits": exits, "shocks": shocks, "shock_loss": shock_loss, "penalty": penalty,
+        info = {"reason": reason, "exits": exits, "shocks": shocks, "contacts": contacts, "loudest": loudest, "shock_loss": shock_loss, "penalty": penalty,
                 "kmh": float(np.mean(speeds)), "target": float(np.mean(targets)),
                 "brake": float(np.mean(brakes)), "offset": chosen, "turn": int(turn), "progress": progress / POINT_FRAMES,
                 "frames": len(speeds), "steering": r.steering, "ahead": r.ahead, "road_left": r.road_left,

@@ -51,7 +51,7 @@ class SpeedDashboard(Dashboard):
         self.points.append(gained / FRAME_TIME)
         if penalty:
             why = ("voiture arrêtée" if reason == "stuck" else "sortie de route" if exits
-                   else f"choc, {shock:.0f} km/h perdus")
+                   else f"choc, {shock:.0f} km/h perdus" if shock >= 1 else f"choc entendu, force {shock:.2f}" if shock else "frottement")
             self.penalty_text, self.penalty_time = f"−{penalty:.0f} : {why}", self.seconds
         self.speeds.append((speed, target))
         self.km += speed / 3600 * FRAME_TIME

@@ -31,7 +31,7 @@ from rl.speed_policy import SpeedPolicy
 from rl.steer_env import SteerEnv, load_steer_config
 from rl.steer_trainer import steer_policy
 from rl.speed_trainer import ImageLog, NoControl, Stopped, drive, summarize
-from son_jeu import GameSound
+from son_jeu import GameSound, SoundLost
 from train_rl_vitesse import BEST_MODEL, countdown
 
 ROUTE = "6a461b66"  # Graine (seed) de la route des mesures sur 6,5 km : la même pour Nathan, la règle et le RL
@@ -153,7 +153,11 @@ def main():
         sound = None if args.sim else GameSound(path.replace(".csv", ".wav"))
         if sound:
             print(f"Son : {sound.error or sound.name}")
-        images = env.trace = ImageLog(path.replace(".csv", "_images.csv"), world.clock, control, sound)
+            if sound.error is None:
+                env.sound = sound
+            else:
+                print("Sans le son, les chocs sont devinés à la vitesse, comme avant.")
+        images = env.trace = ImageLog(path.replace(".csv", "_images.csv"), world.clock, control)
         try:
             for item in drive(env, choose, 10**9, control, print):
                 if item is None:
@@ -167,7 +171,10 @@ def main():
                                  info["shocks"], round(info["shock_loss"], 1), info["reason"],
                                  getattr(control, "seen", 0), args.route, name])
                 if info["shocks"]:
-                    print(f"Choc détecté à {km:.2f} km ({info['shock_loss']:.0f} km/h perdus)")
+                    print(f"Choc entendu à {km:.2f} km (force {info['loudest']:.2f})" if env.sound else
+                          f"Choc détecté à {km:.2f} km ({info['shock_loss']:.0f} km/h perdus)")
+                elif info["contacts"]:
+                    print(f"Frottement à {km:.2f} km (force {info['loudest']:.2f})")
                 if info["exits"]:
                     print(f"Sortie détectée à {km:.2f} km ({info['kmh']:.0f} km/h)")
                 if len(infos) % (40 if args.correction else 10) == 0:
@@ -177,6 +184,8 @@ def main():
                     break
         except (Stopped, KeyboardInterrupt):
             pass
+        except SoundLost as error:
+            print(f"\nArrêt : {error}")
         finally:
             images.close()
             if sound:
