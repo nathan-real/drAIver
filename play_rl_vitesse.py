@@ -25,7 +25,7 @@ import virage_loin
 from rl.config import FRAME_TIME
 from rl.speed_env import SpeedConfig, SpeedEnv, load_speed_config
 from rl.speed_game import STEERING_MODEL
-from rl.settings_trainer import load_settings
+from rl.settings_trainer import load_settings, load_wheel
 from rl.speed_settings import SettingsConfig, SettingsEnv, describe
 from rl.speed_policy import SpeedPolicy
 from rl.steer_env import SteerEnv, load_steer_config
@@ -60,8 +60,8 @@ def main():
         parser.error("--correction va sans --rule, --volant ni --gain")
     if args.correction and not os.path.exists(args.correction):
         parser.error(f"{args.correction} n'existe pas")
-    if args.reglages and (args.rule or args.correction or args.volant or args.gain != 1):
-        parser.error("--reglages va sans --rule, --correction, --volant ni --gain")
+    if args.reglages and (args.rule or args.correction or args.gain != 1):
+        parser.error("--reglages va sans --rule, --correction ni --gain")
     if args.reglages and not os.path.exists(args.reglages):
         parser.error(f"{args.reglages} n'existe pas")
     if args.plus and not args.rule:
@@ -86,7 +86,7 @@ def main():
         policy = steer_policy(config.buttons)
         policy.load_state_dict(saved["policy"])
     if args.reglages:
-        config, settings = SettingsConfig(), load_settings(args.reglages)
+        config, settings = SettingsConfig(steering_model=args.volant or load_wheel(args.reglages)), load_settings(args.reglages)
     if config.base_turn >= config.base_straight:
         parser.error("La vitesse en virage doit être plus basse que celle en ligne droite")
     if not args.rule and not args.correction and not args.reglages:
@@ -107,7 +107,7 @@ def main():
     if args.correction:
         name = f"{args.correction}, règle {config.base_straight:g}/{config.base_turn:g} km/h"
     if args.reglages:
-        name = f"{args.reglages} : {describe(settings)}"
+        name = f"{args.reglages} : {describe(settings)}, volant {config.steering_model}"
     if args.rule and (args.droite or args.virage):
         name += f" {config.base_straight:g}/{config.base_turn:g} km/h"
     if args.frein_fort:

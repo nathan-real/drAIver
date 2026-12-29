@@ -24,7 +24,7 @@ class SpeedDashboard(Dashboard):
         self.exits = self.respawns = self.shocks = 0
         self.values = None
         self.steer = None  # RL du volant : (correction, correction maximale, place sur la route, points perdus au bord)
-        self.settings = None  # RL des réglages : texte des 4 réglages essayés. Les points sont alors des secondes
+        self.settings = None  # RL des réglages : texte des 8 réglages, sur 2 lignes essayés. Les points sont alors des secondes
         self.points = deque(maxlen=self.speeds.maxlen)
         self.penalty_text, self.penalty_time = "", 0.0
         self.start_update()
@@ -87,8 +87,8 @@ class SpeedDashboard(Dashboard):
             r, speed, target, offset, gas, brake = self.values
             # --- Le choix de l'IA
             if self.settings is not None:
-                draw.text((20, 72), "Réglages essayés (gardés 3,3 km)", font=f["bold"], fill=TEXT)
-                draw.text((20, 100), self.settings, font=f["text"], fill=ORANGE)
+                draw.text((20, 66), "Réglages essayés (gardés 3,3 km)", font=f["bold"], fill=TEXT)
+                draw.text((20, 90), self.settings, font=f["text"], fill=ORANGE)
             elif self.steer is None:
                 word = "comme la règle" if abs(offset) < 2 else "plus vite que la règle" if offset > 0 else "moins vite"
                 draw.text((20, 76), f"Choix de l'IA : {word}", font=f["bold"], fill=TEXT)

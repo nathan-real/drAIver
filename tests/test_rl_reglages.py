@@ -13,7 +13,7 @@ import numpy as np  # noqa: E402
 
 import rl.settings_trainer as st  # noqa: E402
 from rl.speed_env import Reading, SpeedEnv  # noqa: E402
-from rl.speed_settings import START, SettingsConfig, SettingsEnv, SettingsRule, limited, measure  # noqa: E402
+from rl.speed_settings import NAMES, START, SettingsConfig, SettingsEnv, SettingsRule, limited, measure  # noqa: E402
 from rl.speed_sim import RouteWorld, ToyWorld  # noqa: E402
 from rl.speed_trainer import NoControl  # noqa: E402
 
@@ -40,16 +40,57 @@ def test_each_setting_has_its_effect():
     assert [rule.wanted(a) for a in (0, 0.5, 1)] == [110, 90, 60]
     targets = []
     for anticipation in (0.5, 1, 2):
-        rule = SettingsRule((110, 90, 60, anticipation))
+        rule = SettingsRule((110, 90, 60, anticipation))  # 4 réglages : les autres gardent leur valeur de départ
         for _ in range(10):
             rule.pedals(0.0, -0.35, 90)
         targets.append(rule.target)
     assert targets[0] > targets[1] > targets[2]
 
 
+def test_new_settings_have_their_effect():
+    """Reprise, pédales, moment du freinage et volant : lus dans les commandes vraiment envoyées."""
+    def drive(steering=lambda i: 0.0, speed=lambda i: 78.0, **changed):
+        world, sent = Track(speed=speed), []
+        world.read_road = world.read
+
+        def read():
+            r = world.read_road()
+            r.steering = steering(world.reads)
+            return r
+
+        world.read, world.send = read, lambda *command: sent.append(command)
+        env = SettingsEnv(world, settings=[changed.get(n, v) for n, v in zip(NAMES, START)])
+        env.reset()
+        for _ in range(12):
+            env.step(0.0)
+        return np.array(sent), env
+
+    # Volant : ligne droite inchangée, virage serré multiplié, jamais plus de 1
+    for angle, expected in ((0.1, 0.1), (-0.6, -0.72), (0.375, 0.375 * 1.1), (0.9, 1.0)):
+        sent, env = drive(lambda i: angle, wheel=1.2)
+        assert np.allclose(sent[-1, 0], expected) and np.isclose(env.correction, expected - angle), (angle, sent[-1])
+    # Pédales : accélérateur maximal à 40 km/h, frein à 120 km/h
+    assert drive(speed=lambda i: 40.0, pedals=1.0)[0][-1, 1] == 1 and drive(speed=lambda i: 40.0)[0][-1, 1] == 0.8
+    assert drive(speed=lambda i: 120.0, pedals=0.9)[0][-1, 2] == 0.9
+    # Freiner dès : 5 km/h de trop
+    assert drive(speed=lambda i: 110.0, brake_over=4)[0][-1, 2] > 0 and drive(speed=lambda i: 110.0)[0][-1, 2] == 0
+    # Reprise : vitesse visée moins d'1 s après un virage serré
+    slow, quick = (drive(lambda i: 0.8 if i < 180 else 0.0, rise=rise)[1].rule.target for rise in (10, 20))
+    assert quick > slow + 5, (slow, quick)
+
+
+def test_old_settings_drive_as_before():
+    """Fichier d'avant le 30/12/2026 : 4 réglages, volant model_rapide.pth."""
+    assert st.load_settings("model_rl_reglages.json") == (106.65, 93.21, 85.4, 1.06, *START[4:])
+    assert st.load_wheel("model_rl_reglages.json") == "model_rapide.pth"
+    config = SettingsEnv(ToyWorld(1), settings=st.load_settings("model_rl_reglages.json")).config
+    assert config == SettingsConfig()
+
+
 def test_limits_keep_the_order():
-    assert limited((200, 200, 200, 9)) == (130, 115, 95, 2)
-    straight, middle, turn, _ = limited((85, 110, 95, 1))
+    assert limited((200, 200, 200, 9)) == (130, 115, 95, 2, *START[4:])
+    assert limited((200,) * 8) == (130, 115, 95, 2, 30, 1, 12, 1.3)
+    straight, middle, turn, *_ = limited((85, 110, 95, 1))
     assert turn <= middle <= straight
 
 
@@ -146,8 +187,8 @@ def test_stops_when_the_game_is_no_longer_heard():
 
 
 def test_improve_goes_the_right_way():
-    """Points simulés : meilleur réglage à 95 / 80 / 80 / 1,3, avec le hasard mesuré en simulation."""
-    rng, goal, center = np.random.default_rng(1), np.array((95, 80, 80, 1.3)), list(START)
+    """Points simulés : meilleur réglage différent du départ pour les 8, avec le hasard mesuré en simulation."""
+    rng, goal, center = np.random.default_rng(1), np.array((95, 80, 80, 1.3, 15, 0.9, 5, 1.1)), list(START)
     centers = [center]
     for update in range(40):
         by = {}
@@ -199,6 +240,15 @@ def test_session_resumes_where_it_stopped():
         assert routes[::2] == routes[1::2] and len(set(routes)) == 8
         assert np.allclose(st.load_settings(best), st.learned(state["centers"]), atol=0.01)
         assert os.path.exists(os.path.join(folder, "progress.png"))
+        # Réglages repris dans une nouvelle session, avec un autre volant, puis comparés à un ancien réglage
+        config, before = SettingsConfig(steering_model="autre.pth"), (100, 85, 75, 1)
+        env, tried = SettingsEnv(RouteWorld(4), config), []
+        real = env.apply
+        env.apply = lambda settings: (tried.append(tuple(settings)), real(settings))
+        options["run_dir"] = os.path.join(folder, "suite")
+        state, text = st.run(env, 1, 4, start=st.load_settings(best), against=limited(before), **options)
+        assert st.load_wheel(best) == state["steering_model"] == "autre.pth" and text
+        assert limited(before) in tried and START not in tried
 
 
 def test_pause_restarts_the_trial():
@@ -280,7 +330,7 @@ def test_compare_wheels():
         _, text = st.run(env, 0, 20, run_dir=folder, trial_km=1.0, wheels=("a.pth", "b.pth"), start=(100, 90, 80, 1), **QUIET)
         with open(os.path.join(folder, "trials.csv")) as file:
             rows = [line.split(",") for line in file][1:]
-    assert [u[0] for u in used[:4]] == ["a.pth", "b.pth", "b.pth", "a.pth"] and {u[1] for u in used} == {(100, 90, 80, 1)}
+    assert [u[0] for u in used[:4]] == ["a.pth", "b.pth", "b.pth", "a.pth"] and {u[1] for u in used} == {(100, 90, 80, 1)}, used[:4]
     assert [r[0] for r in rows[:5]] == ["pont"] * 4 + ["volant"] and {r[3] for r in rows[:4]} == {"c867a7b5"}
     assert [r[3] for r in rows[4::2]] == [r[3] for r in rows[5::2]] and text
 

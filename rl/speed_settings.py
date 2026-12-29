@@ -1,11 +1,17 @@
-"""RL des réglages de vitesse : l'IA choisit 4 nombres et les garde pendant tout un essai de 3,3 km (~2 min 30).
+"""RL des réglages : l'IA choisit 8 nombres (vitesses, pédales, volant) et les garde pendant tout un essai de 3,3 km (~2 min 30).
 
 Pourquoi (HISTORIQUE, étape 28) : le RL précédent changeait d'écart au hasard chaque seconde. En 1 s, la voiture n'a pas le
 temps de changer de vitesse : l'IA voyait la distance gagnée, jamais les chocs causés. Ici, un réglage dure assez longtemps
 pour que ses chocs se voient.
 
-Les 4 réglages : vitesse visée en ligne droite, en virage moyen, en virage serré, et anticipation (2 = un virage annoncé
-compte deux fois plus, donc la voiture ralentit plus tôt ; 0,5 = deux fois moins).
+Les 8 réglages :
+- vitesse visée en ligne droite, en virage moyen, en virage serré ;
+- anticipation : 2 = un virage annoncé compte deux fois plus, donc la voiture ralentit plus tôt ; 0,5 = deux fois moins ;
+- reprise : de combien la vitesse visée remonte après un virage, en km/h par seconde ;
+- pédales : force du frein, et accélérateur maximal (idée de Nathan : aller jusqu'à 1) ;
+- frein dès : km/h de trop à partir desquels on freine ;
+- volant : multiplie le volant du modèle en virage serré (1,1 = 10 % plus fort), sans rien changer en ligne droite.
+Les 4 derniers datent du 30/12/2026 : un fichier de réglages plus ancien prend leurs valeurs de départ, celles d'avant.
 
 Points d'un essai, en SECONDES gagnées par rapport à une voiture qui roulerait à 78 km/h sans choc :
     points = distance / 78 km/h  -  temps écoulé  -  2 s par frottement, 10 par choc, 15 par gros choc, 10 par sortie
@@ -14,19 +20,20 @@ Un essai part à l'arrêt : même la règle de départ perd donc quelques second
 Le temps passé hors route ou à repartir après la touche R compte, mais la distance hors route ne rapporte rien.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import virage_loin
-from vitesse_visee import STEER_STRAIGHT, TargetSpeedRule
+from vitesse_visee import STEER_STRAIGHT, STEER_TURN, TargetSpeedRule
 
 from .config import FRAME_TIME
 from .speed_env import POINT_FRAMES, SpeedConfig, SpeedEnv
 
-NAMES = ("straight", "middle", "turn", "anticipation")
-START = (105.0, 87.5, 70.0, 1.0)  # Exactement la règle 105 / 70 (5 min 02, 0 choc)
-SPREAD = (8.0, 8.0, 8.0, 0.3)  # Taille des essais autour du réglage actuel
-LOWEST = (85.0, 65.0, 55.0, 0.4)
-HIGHEST = (130.0, 115.0, 95.0, 2.0)
+NAMES = ("straight", "middle", "turn", "anticipation", "rise", "pedals", "brake_over", "wheel")
+START = (105.0, 87.5, 70.0, 1.0, 10.0, 0.8, 7.0, 1.0)  # Exactement la règle 105 / 70 (5 min 02, 0 choc)
+SPREAD = (8.0, 8.0, 8.0, 0.3, 4.0, 0.1, 2.0, 0.1)  # Taille des essais autour du réglage actuel
+LOWEST = (85.0, 65.0, 55.0, 0.4, 5.0, 0.5, 3.0, 0.85)
+HIGHEST = (130.0, 115.0, 95.0, 2.0, 30.0, 1.0, 12.0, 1.3)
+BRAKE_RELEASE = 2.0  # Le frein est relâché 2 km/h sous le seuil où il commence
 
 REFERENCE_KMH = 78.0  # Vitesse moyenne de la règle de départ, respectée sans choc = 0 point
 ACCIDENT_S = 10.0  # Secondes que Nathan accepte de perdre pour éviter un choc (28/12/2026)
@@ -48,9 +55,10 @@ class SettingsConfig(SpeedConfig):
 
 def limited(settings):
     """Réglages dans leurs limites, avec toujours : virage serré <= virage moyen <= ligne droite."""
-    straight, middle, turn, anticipation = (min(max(float(v), a), b) for v, a, b in zip(settings, LOWEST, HIGHEST))
+    settings = tuple(settings) + START[len(settings) :]  # Réglages d'avant le 30/12/2026 : seulement les 4 premiers
+    straight, middle, turn, *others = (min(max(float(v), a), b) for v, a, b in zip(settings, LOWEST, HIGHEST, strict=True))
     middle = min(middle, straight)
-    return straight, middle, min(turn, middle), anticipation
+    return straight, middle, min(turn, middle), *others
 
 
 class SettingsRule(TargetSpeedRule):
@@ -61,7 +69,7 @@ class SettingsRule(TargetSpeedRule):
         super().__init__(self.straight, self.turn)
 
     def apply(self, settings):
-        self.straight, self.middle, self.turn, self.anticipation = limited(settings)
+        self.straight, self.middle, self.turn, self.anticipation, self.rise, self.gas_max, *_ = limited(settings)
 
     def wanted(self, amount):
         if amount < 0.5:
@@ -77,15 +85,27 @@ class SettingsEnv(SpeedEnv):
     def __init__(self, world, config=None, settings=START):
         super().__init__(world, config or SettingsConfig())
         self.rule = SettingsRule(settings)
+        self.apply(settings)
 
     def apply(self, settings):
         """Change les réglages sans arrêter la voiture."""
         self.rule.apply(settings)
+        *_, pedals, over, self.wheel = limited(settings)
+        self.config = replace(self.config, strong_brake_force=pedals, strong_brake_over=over, strong_brake_until=over - BRAKE_RELEASE)
+
+    def _steer(self, r):
+        """Volant du modèle, de plus en plus multiplié entre « ligne droite » et « virage serré ». La règle, elle, voit
+        toujours celui du modèle : la vitesse visée ne dépend pas de ce réglage."""
+        tight = min(max((abs(r.steering) - STEER_STRAIGHT) / (STEER_TURN - STEER_STRAIGHT), 0.0), 1.0)
+        sent = min(max(r.steering * (1 + tight * (self.wheel - 1)), -1.0), 1.0)
+        self.correction = sent - r.steering  # Notée dans le journal des images
+        return sent
 
 
-def describe(settings):
-    straight, middle, turn, anticipation = settings
-    return f"droite {straight:.0f} | virage moyen {middle:.0f} | serré {turn:.0f} km/h | anticipation {anticipation:.2f}"
+def describe(settings, separator=" | "):
+    straight, middle, turn, anticipation, rise, pedals, over, wheel = limited(settings)
+    return (f"droite {straight:.0f} | moyen {middle:.0f} | serré {turn:.0f} km/h | anticipation {anticipation:.2f}{separator}"
+            f"reprise {rise:.0f} | pédales {pedals:.2f} | frein dès +{over:.0f} | volant x{wheel:.2f}")
 
 
 def measure(infos, seconds):

@@ -1,4 +1,4 @@
-"""RL des réglages de vitesse : l'IA apprend 4 nombres (3 vitesses visées et l'anticipation des virages).
+"""RL des réglages : l'IA apprend 8 nombres (vitesses visées, anticipation, pédales, force du volant en virage serré).
 
 Elle garde chaque essai 3,3 km, pour que ses chocs se voient, puis se déplace vers ce qui rapporte le plus.
 Le programme relance lui-même les routes par les menus du jeu (rl/menus.py) : ne pas toucher à la souris.
@@ -12,11 +12,12 @@ Points, réglages et raisons : rl/speed_settings.py. Méthode : rl/settings_trai
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json                 # la nuit : jusqu'à 14, ~5 h
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h
   uv run python train_rl_reglages.py --volants model_rapide.pth model_ponts.pth --compare 90   # deux volants, mêmes routes
+  uv run python train_rl_reglages.py --depart model_rl_reglages.json --volant model_ponts.pth   # repart de réglages déjà appris, avec un autre volant
   uv run python train_rl_reglages.py --sim --updates 4 --compare 10                        # sans le jeu, quelques secondes
 
 Dans le jeu : couper tous les sons sauf les collisions, volume à 50 (son_jeu.py). Une notification compterait comme un choc.
-Entrée = pause / reprise, Échap = arrêt propre. Réglage appris : model_rl_reglages.json, à chronométrer avec
-play_rl_vitesse.py --reglages model_rl_reglages.json --km 6.5. Journaux : rl_runs/reglages_<date>/.
+Entrée = pause / reprise, Échap = arrêt propre. Réglage appris : model_rl_conduite.json, à chronométrer avec
+play_rl_vitesse.py --reglages model_rl_conduite.json --km 6.5. Journaux : rl_runs/reglages_<date>/.
 """
 
 import argparse
@@ -29,13 +30,13 @@ import numpy as np
 import torch
 
 from rl.menus import MenuError
-from rl.settings_trainer import KIND, POINTS, load_settings, run
-from rl.speed_settings import START, SettingsConfig, SettingsEnv
+from rl.settings_trainer import KIND, POINTS, load_settings, load_wheel, run
+from rl.speed_settings import NAMES, START, SettingsConfig, SettingsEnv
 from rl.speed_trainer import Stopped
 from son_jeu import GameSound
 from train_rl_vitesse import countdown
 
-MODEL = "model_rl_reglages.json"
+MODEL = "model_rl_conduite.json"  # model_rl_reglages.json : les 4 réglages appris le 29/12/2026, gardés pour comparer
 
 
 def test_restart(world, routes):
@@ -70,10 +71,12 @@ def test_restart(world, routes):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="RL des réglages de vitesse, volant bloqué")
+    parser = argparse.ArgumentParser(description="RL des réglages de conduite")
     parser.add_argument("--resume", help="state.json d'une session à continuer")
     parser.add_argument("--depart", help="Nouvelle session à partir de réglages déjà appris (model_rl_reglages.json)")
     parser.add_argument("--updates", type=int, help="Nombre total de mises à jour, ~23 min chacune (défaut : 14, ou 0 avec --test-hasard seul)")
+    parser.add_argument("--volant", help="Modèle de direction de la nouvelle session (défaut : celui de --depart, ou model_rapide.pth)")
+    parser.add_argument("--contre", help="Comparaison finale avec ces réglages (.json) au lieu de la règle 105 / 70, avec le même volant")
     parser.add_argument("--compare", type=float, default=0, help="Comparaison finale avec la règle, en minutes (défaut : aucune)")
     parser.add_argument("--test-relance", type=int, default=0, metavar="N", help="Relance N routes deux fois, sans conduire")
     parser.add_argument("--test-hasard", type=int, default=0, metavar="N", help="Conduit la règle deux fois sur N routes")
@@ -93,8 +96,15 @@ def main():
         for path in args.volants:
             if not os.path.exists(path):
                 parser.error(f"{path} n'existe pas")
-    if args.resume and args.depart:
-        parser.error("--resume garde déjà ses réglages : ne pas ajouter --depart")
+    if args.resume and (args.depart or args.volant):
+        parser.error("--resume garde déjà ses réglages et son volant : ne pas ajouter --depart ni --volant")
+    if args.volant and args.volants:
+        parser.error("--volants compare déjà deux volants : ne pas ajouter --volant")
+    for path in (args.depart, args.volant, args.contre):
+        if path and not os.path.exists(path):
+            parser.error(f"{path} n'existe pas")
+    if args.contre and not args.compare:
+        parser.error("--contre va avec --compare")
     start = load_settings(args.depart) if args.depart else START
     state = run_dir = None
     if args.resume:
@@ -105,12 +115,17 @@ def main():
         if state.get("points") != POINTS:
             raise SystemExit("Cette session date d'avant l'écoute des chocs : ses points ne se comparent plus. "
                              "Nouvelle session à partir de ses réglages : --depart model_rl_reglages.json")
+        if len(state["centers"][0]) != len(NAMES):
+            raise SystemExit("Cette session apprenait moins de réglages. Nouvelle session à partir des siens : --depart <réglages>.json")
         run_dir = os.path.dirname(os.path.abspath(args.resume))
         print(f"Reprise après {len(state['centers']) - 1} mises à jour et {len(state['done'])} essais")
 
     if args.sim and args.test_relance:
         parser.error("--test-relance a besoin du jeu")
-    config, monitor, control = SettingsConfig(), None, None
+    wheel = state["steering_model"] if state else args.volant or (load_wheel(args.depart) if args.depart else SettingsConfig.steering_model)
+    config, monitor, control = SettingsConfig(steering_model=wheel), None, None
+    if not args.volants:
+        print(f"Volant : {wheel}")
     if args.sim:
         from rl.speed_sim import RouteWorld
 
@@ -138,7 +153,8 @@ def main():
         raise SystemExit(f"Impossible d'écouter le son du jeu : {env.sound.error}")
     print(f"Son écouté : {env.sound.name}. Seulement les collisions, volume du jeu à 50, PC silencieux.")
     run(env, args.updates, args.compare, seed=args.seed, run_dir=run_dir, control=control, state=state, best_path=output,
-        repeat=args.test_hasard, start=start, wheels=args.volants)
+        repeat=args.test_hasard, start=start, wheels=args.volants,
+        against=load_settings(args.contre) if args.contre else START)
     env.sound.close()
     if monitor is not None:
         monitor.close()

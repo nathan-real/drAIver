@@ -64,6 +64,7 @@ Objectifs par priorité :
 | 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chronos : plus rapide que la règle, mais 10 chocs en 6,5 km et 12 en 13 km, contre 0 |
 | 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; essai de 2 h, puis une nuit avec 5 boutons : aucun gain, piste arrêtée comme prévu |
 | 28 | 28/12/2026 | RL des réglages : 4 nombres, essais de 2 min 30 | Cause de l'échec du RL de vitesse trouvée (essais d'1 s trop courts) ; nouveau RL codé, meilleur que la règle en simulation ; première nuit dans le jeu : plus rapide (88 contre 81 km/h), puis comparaison sur 47 routes : **gain sûr de +20 points par essai** (88 contre 80 km/h, sans plus de chocs) |
+| 29 | 30/12/2026 | RL des réglages élargi : 8 nombres, avec pédales et volant | Codé et vérifié en simulation ; pas encore essayé dans le jeu |
 
 ---
 
@@ -1414,6 +1415,18 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
   - 18 routes au hasard : ancien +7,7, nouveau +2,7. Écart -5,0 (95 % : -14,8 à +5,7), donc **pas de différence sûre**. Chocs 17 contre 25, sorties 1 contre 3 ; gros chocs (0,2 et plus) 7 contre 3.
   - Aucune fausse sortie vue par la détection à l'image sur ce pont ; les 2 sorties de l'ancien volant sont réelles (vitesse tombée, R).
   - **Décision :** ne pas trancher encore. Refaire une comparaison plus longue la nuit, puis regrouper les routes au hasard des deux sessions.
+
+### Étape 29 : RL des réglages élargi aux pédales et au volant
+
+**Date :** 30/12/2026 · **Auteur :** Nathan, avec Claude
+
+**Ce qui a été fait :** le RL des réglages apprend 8 nombres au lieu de 4. Nouveaux : reprise (de combien la vitesse visée remonte après un virage, 10 km/h par s au départ), pédales (force du frein et accélérateur maximal, 0,8), moment du freinage (7 km/h de trop) et volant en virage serré (x 1). Mêmes points, au son, et même méthode (PGPE, paires sur la même route).
+
+**Pourquoi :** la vitesse visée est à son plafond de remontée environ la moitié du temps, et 37 des 71 contacts entendus le 29/12 suivent un dépassement d'au moins 10 km/h de la vitesse visée (4 % du temps de conduite ; indice seulement, car la vitesse estimée fait des sauts). Idées de Nathan : pédales jusqu'à 1, et RL du volant avec la nouvelle méthode.
+
+**Résultat :** pas encore essayé dans le jeu. En simulation, 4 apprentissages complets sur 4 font mieux que leur départ, mais le volant n'y a aucun effet et finit quand même entre x 0,97 et x 1,14 : **un réglage sans effet dérive au hasard**, à ne pas interpréter. Avec 4 réglages (anciens fichiers), la conduite est inchangée.
+
+**Suite :** choisir le volant (comparaison de nuit), puis `train_rl_reglages.py --depart model_rl_reglages.json --volant <modèle>`. Résultat dans `model_rl_conduite.json` ; `model_rl_reglages.json` reste intact. Comparaison finale contre la règle, ou contre d'autres réglages avec `--contre`.
 
 ## Où en est le projet
 

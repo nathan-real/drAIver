@@ -35,6 +35,8 @@ BRAKE_MAX = 0.9
 
 
 class TargetSpeedRule:
+    rise, gas_max = TARGET_RISE, GAS_MAX  # Réglables par le RL des réglages (rl/speed_settings.py)
+
     def __init__(self, straight=None, turn=None):
         # Vitesses visées : celles du haut du fichier, sauf si on en donne d'autres (RL de vitesse)
         self.straight = SPEED_STRAIGHT if straight is None else straight
@@ -64,7 +66,7 @@ class TargetSpeedRule:
         turn = max(abs(now), abs(coming))
         amount = min(max((turn - STEER_STRAIGHT) / (STEER_TURN - STEER_STRAIGHT), 0.0), 1.0)
         wanted = self.wanted(amount)
-        self.base = min(wanted, self.base + TARGET_RISE * FRAME_TIME)
+        self.base = min(wanted, self.base + self.rise * FRAME_TIME)
         self.target = min(max(self.base + offset, lowest), highest)
         if kmh is None:
             self.speed = None
@@ -74,4 +76,4 @@ class TargetSpeedRule:
         excess = self.speed - self.target
         if excess > BRAKE_OVER:
             return 0.0, min(BRAKE_MIN + BRAKE_GAIN * (excess - BRAKE_OVER), BRAKE_MAX)
-        return min(max(GAS_HOLD - GAS_GAIN * excess, 0.0), GAS_MAX), 0.0
+        return min(max(GAS_HOLD - GAS_GAIN * excess, 0.0), self.gas_max), 0.0
