@@ -1409,6 +1409,11 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
 
 - L'ancien volant tournait jusqu'à 0,3 à 0,57 au milieu d'un pont droit ; le nouveau reste sous 0,14.
 - **Pas encore essayé dans le jeu.** Comparaison prête : `train_rl_reglages.py --volants model_rapide.pth model_ponts.pth --depart model_rl_reglages.json --compare 90`. Mêmes routes pour les deux, chocs au son, et 2 passages chacun sur le pont jamais vu, comptés à part.
+- **Comparaison dans le jeu (29/12, 22 h 16 - 0 h, session `reglages_20261229_221615`) :**
+  - Pont jamais vu `c867a7b5`, 2 passages chacun : l'ancien sort de la route 2 fois au même endroit (km 1,48, touche R) ; le nouveau passe 2 fois, dont une avec un gros choc (0,34). Points : -66,9 contre -37,3. Le reste de cette route est difficile pour les deux (chocs aux km 0,4, 0,7 et 1,0).
+  - 18 routes au hasard : ancien +7,7, nouveau +2,7. Écart -5,0 (95 % : -14,8 à +5,7), donc **pas de différence sûre**. Chocs 17 contre 25, sorties 1 contre 3 ; gros chocs (0,2 et plus) 7 contre 3.
+  - Aucune fausse sortie vue par la détection à l'image sur ce pont ; les 2 sorties de l'ancien volant sont réelles (vitesse tombée, R).
+  - **Décision :** ne pas trancher encore. Refaire une comparaison plus longue la nuit, puis regrouper les routes au hasard des deux sessions.
 
 ## Où en est le projet
 
