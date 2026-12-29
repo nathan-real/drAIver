@@ -1363,6 +1363,8 @@ Une route gagnée, une perdue, total identique (+6) : deux trajets ne suffisent 
 
 **Pont :** la route `593b8d2f` contient un pont (vu par Nathan), vers les km 1,1 à 1,3 : 7 des 9 replacements y ont eu lieu. Autres endroits à regarder : `b0b629b0` km 1,5 ; `655ad2e4` km 2,6 et `6698db3e` km 0,6 (sortie avec les deux réglages) ; `c867a7b5` km 1,6.
 
+**Ponts confirmés par Nathan (29/12), avec le km où se placer :** `593b8d2f` km 1 ; `b0b629b0` km 1,4 ; `655ad2e4` km 2,7 ; `c867a7b5` km 1,4. À utiliser pour les clips `bridge`.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
