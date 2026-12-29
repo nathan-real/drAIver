@@ -11,6 +11,7 @@
 
 Entrée = pause, Échap = arrêt, F9 = signaler un choc vu à l'œil (pour vérifier la détection automatique).
 Un appui sur R est fait au départ. Journal : journaux/rl_vitesse_<date>.csv
+Le son du jeu est gardé à côté (.wav), pour régler la détection des chocs : ne laisser que le son des collisions (son_jeu.py).
 """
 
 import argparse
@@ -30,6 +31,7 @@ from rl.speed_policy import SpeedPolicy
 from rl.steer_env import SteerEnv, load_steer_config
 from rl.steer_trainer import steer_policy
 from rl.speed_trainer import ImageLog, NoControl, Stopped, drive, summarize
+from son_jeu import GameSound
 from train_rl_vitesse import BEST_MODEL, countdown
 
 ROUTE = "6a461b66"  # Graine (seed) de la route des mesures sur 6,5 km : la même pour Nathan, la règle et le RL
@@ -148,7 +150,10 @@ def main():
         writer = csv.writer(file)
         writer.writerow(["t", "km", "kmh", "target", "offset", "steering", "ahead", "brake", "exits", "shocks", "shock_loss",
                          "reason", "f9", "route", "conducteur"])
-        images = env.trace = ImageLog(path.replace(".csv", "_images.csv"), world.clock, control)
+        sound = None if args.sim else GameSound(path.replace(".csv", ".wav"))
+        if sound:
+            print(f"Son : {sound.error or sound.name}")
+        images = env.trace = ImageLog(path.replace(".csv", "_images.csv"), world.clock, control, sound)
         try:
             for item in drive(env, choose, 10**9, control, print):
                 if item is None:
@@ -174,6 +179,8 @@ def main():
             pass
         finally:
             images.close()
+            if sound:
+                sound.close()
             env.close()
             if monitor is not None:
                 monitor.close()

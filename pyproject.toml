@@ -13,6 +13,7 @@ dependencies = [
     "numpy>=2.5.4",
     "opencv-python>=5.0.0.93",
     "pygame>=2.6.1",
+    "soundcard>=0.4.6",
     "torch>=2.11.0",
     "vgamepad>=0.2.0",
 ]
