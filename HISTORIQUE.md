@@ -1345,19 +1345,35 @@ Les points classent donc la règle devant l'ancien RL sur les deux routes. L'IA 
 - Toujours 9 sorties chacun : le réglage ne corrige pas les endroits où le volant échoue. Sur `b0b629b0`, le réglage appris a eu 4 sorties, la règle aucune.
 - La comparaison indirecte faite après la nuit laissait attendre plus d'accidents que la règle : c'était faux. Les 12 essais de la règle (0,7 accident par essai) étaient tombés sur des routes favorables.
 
-**Suite :** chronos sur `6a461b66` et `fcd12842`, comme prévu avant les essais.
+**Chronos du réglage appris (29/12, un seul trajet par route) :** plus rapide, mais pas plus propre.
+
+| Route | Conduite | Temps | Chocs F9 | Sorties avec R | Points (F9, trajet entier) |
+|---|---|---|---|---|---|
+| `6a461b66`, 6,5 km | Règle 105 / 70 | 5 min 02 | 0 | 0 | −2 |
+| | Réglage appris | **4 min 35** | 5 | 1 (même accident qu'un choc) | −25 |
+| `fcd12842`, 13 km | Règle 105 / 70 | 9 min 52 | 0 | 0 | +8 |
+| | Réglage appris | **8 min 59** | 2 | 1 | +31 |
+| | RL du 24/12 | 8 min 35 | 12 | 0 | −34 |
+
+Une route gagnée, une perdue, total identique (+6) : deux trajets ne suffisent pas à trancher.
+
+**Détecteur de chocs contre F9 (14 chronos, 23 au 29/12) :** il retrouve 64 chocs sur 92 (70 %), et 67 de ses 125 alertes sont confirmées (54 %). Les alertes sous 17 km/h perdus sont confirmées 25 fois sur 60. Le RL apprend donc avec un signal bruité. Dans la comparaison, la baisse du nombre d'accidents est à prendre avec prudence ; le gain de temps n'est pas touché.
+
+**Ce qui limite l'accélération :** hors départ, l'accélérateur n'est à son maximum (0,8) que 5 à 7 % du temps. La vitesse visée, elle, remonte à son plafond de 10 km/h par seconde (`TARGET_RISE`) 46 à 60 % du temps. Passer de 0,8 à 1 seul changerait donc peu.
+
+**Pont :** la route `593b8d2f` contient un pont (vu par Nathan), vers les km 1,1 à 1,3 : 7 des 9 replacements y ont eu lieu. Autres endroits à regarder : `b0b629b0` km 1,5 ; `655ad2e4` km 2,6 et `6698db3e` km 0,6 (sortie avec les deux réglages) ; `c867a7b5` km 1,6.
 
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
-- **En cours :** RL des réglages de vitesse (étape 28), gain sûr contre la règle 105 / 70 sur 47 routes (+20 points par essai), chronos à faire sur les routes de mesure. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** RL des réglages de vitesse (étape 28), gain sûr contre la règle 105 / 70 sur 47 routes (+20 points par essai), premiers chronos : 4 min 35 et 8 min 59, plus rapides mais avec des chocs. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. chronos du réglage appris sur `6a461b66` et `fcd12842` (étape 28) ;
+  2. proposé : améliorer le détecteur de chocs, clips de ponts et nouveau volant, puis RL avec plus de réglages (pédales et volant) ;
   3. RL du volant arrêté (étape 27) : aucun gain. Tester la règle 105 / 70 telle quelle dans 3 ou 4 autres conditions (nuit, météo, cartes) ;
   4. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).
