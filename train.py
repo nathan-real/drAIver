@@ -56,7 +56,22 @@ def keep_mask(rows):
     for i, row in enumerate(rows):
         if row.get("erreur") == "1":
             keep[max(0, i - MISTAKE_BEFORE) : i + MISTAKE_AFTER + 1] = False
-    return keep
+    return keep & ~ignored(rows)
+
+
+def ignored(rows):
+    # Images où la manette a donné un faux geste (à-coups des clips de ponts) : colonne « ignore », facultative
+    return np.array([row.get("ignore") == "1" for row in rows], bool)
+
+
+def read_steering(rows):
+    """Volant lissé. Les faux gestes sont d'abord remplacés par une ligne entre leurs voisins : sinon, le lissage les
+    étalerait sur les bonnes images d'à côté."""
+    steering, good = np.array([float(row["steering"]) for row in rows]), ~ignored(rows)
+    if good.any():
+        places = np.arange(len(rows))
+        steering = np.interp(places, places[good], steering[good])
+    return smooth(steering)
 
 
 def lead_labels(steering, keep, lead):
@@ -72,7 +87,7 @@ def load_run(run_dir, lead=0):
     with open(os.path.join(run_dir, "driving_log.csv"), newline="") as csv_file:
         rows = list(csv.DictReader(csv_file))
 
-    steering = smooth(np.array([float(row["steering"]) for row in rows]))
+    steering = read_steering(rows)
     steering, keep = lead_labels(steering, keep_mask(rows), lead)
     images = []
     for row in (row for row, kept in zip(rows, keep) if kept):

@@ -1395,6 +1395,21 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
 - Les anciennes sessions ne se reprennent plus (`--resume` refuse). `--depart model_rl_reglages.json` commence une nouvelle session à partir des réglages appris.
 - L'apprentissage s'arrête si le son n'est plus écouté, ou après 8 essais sans aucun bruit.
 
+**Volant avec ponts, `model_ponts.pth` (29/12) :** 27 clips `bridge` de Nathan sur 3 ponts, tous en ligne droite (`593b8d2f`, `b0b629b0`, `655ad2e4`). Le pont de `c867a7b5` n'a aucun clip : il sert de test.
+- **À-coups de la manette (joycon drift) :** dans les 24 premiers clips, 70 coups brusques vers la gauche au milieu des ponts, soit 409 images sur 5 295. Elles sont marquées dans une colonne `ignore`, pas effacées. `train.py` les saute et ne laisse pas l'à-coup déborder par le lissage. Critère : volant sous −0,15 avec une chute brutale, au moins 1 s après l'entrée du pont. De vrais gestes à gauche ont pu être retirés aussi ; le miroir gauche/droite de l'entraînement évite de créer un penchant.
+- **Entraînement :** même recette que `model_rapide.pth`, avec 5 % de ponts.
+
+| Erreur de test (MSE) | `model_rapide.pth` | `model_ponts.pth` |
+|---|---|---|
+| Ponts (6 clips jamais appris, mais mêmes ponts) | 0,056 | **0,013** |
+| Récupération | 0,123 | 0,109 |
+| Clips rapides | 0,042 | 0,042 |
+| Conduite normale | 0,036 | 0,037 |
+| Forêt | 0,030 | 0,039 |
+
+- L'ancien volant tournait jusqu'à 0,3 à 0,57 au milieu d'un pont droit ; le nouveau reste sous 0,14.
+- **Pas encore essayé dans le jeu.** Comparaison prête : `train_rl_reglages.py --volants model_rapide.pth model_ponts.pth --depart model_rl_reglages.json --compare 90`. Mêmes routes pour les deux, chocs au son, et 2 passages chacun sur le pont jamais vu, comptés à part.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*

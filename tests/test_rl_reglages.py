@@ -272,6 +272,19 @@ def test_same_seed_same_road():
     assert world.start_route(seed) == seed and world.segments == first
 
 
+def test_compare_wheels():
+    with tempfile.TemporaryDirectory() as folder:
+        env = SettingsEnv(RouteWorld(3))
+        used, real = [], env.apply
+        env.apply = lambda settings: (used.append((env.world.wheel, tuple(settings))), real(settings))
+        _, text = st.run(env, 0, 20, run_dir=folder, trial_km=1.0, wheels=("a.pth", "b.pth"), start=(100, 90, 80, 1), **QUIET)
+        with open(os.path.join(folder, "trials.csv")) as file:
+            rows = [line.split(",") for line in file][1:]
+    assert [u[0] for u in used[:4]] == ["a.pth", "b.pth", "b.pth", "a.pth"] and {u[1] for u in used} == {(100, 90, 80, 1)}
+    assert [r[0] for r in rows[:5]] == ["pont"] * 4 + ["volant"] and {r[3] for r in rows[:4]} == {"c867a7b5"}
+    assert [r[3] for r in rows[4::2]] == [r[3] for r in rows[5::2]] and text
+
+
 def test_luck():
     with tempfile.TemporaryDirectory() as folder:
         _, luck = st.run(SettingsEnv(RouteWorld(3)), 0, 0, run_dir=folder, trial_km=0.5, repeat=4, **QUIET)

@@ -80,7 +80,8 @@ class GameWorld:
         steering_gain : multiplie le volant envoyé au jeu, sans changer celui que voient la règle et le journal.
         far_model : model_virage_loin.pth, pour que la règle ralentisse jusqu'à 1,5 s avant un virage serré."""
         self.device = device
-        self.steering_model = self._load(steering_model)
+        self.wheels = {steering_model: self._load(steering_model)}
+        self.steering_model = self.wheels[steering_model]
         self.ahead_model = self._load(AHEAD_MODEL)
         self.far_model = virage_loin.load(far_model, device) if far_model else None
         self.analyzer = RoadAnalyzer(Calibration.load(calibration))
@@ -112,6 +113,12 @@ class GameWorld:
         model = SteeringNet().to(self.device)
         model.load_state_dict(torch.load(path, map_location=self.device))
         return model.eval()
+
+    def use_steering(self, path):
+        """Change de volant sans rien recharger d'autre : comparaison de deux modèles dans la même session."""
+        if path not in self.wheels:
+            self.wheels[path] = self._load(path)
+        self.steering_model = self.wheels[path]
 
     @staticmethod
     def _run(model, image):

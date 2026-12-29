@@ -107,6 +107,16 @@ def test_return_clip():
     assert len(images) == N_LOOPS - 1
 
 
+def test_ignored_frames():
+    rows = [{"steering": "0.1", "ignore": "0"} for _ in range(20)]
+    for i in (9, 10):
+        rows[i] = {"steering": "-0.9", "ignore": "1"}
+    keep = train.keep_mask(rows)
+    assert not keep[9:11].any() and keep.sum() == 18
+    assert np.allclose(train.read_steering(rows), 0.1)  # L'à-coup ne déborde pas sur les voisines
+    assert train.keep_mask([{"steering": "0"}] * 3).all()  # Anciens clips, sans la colonne
+
+
 def test_lead():
     """Avance de 2 images : la réponse vient de plus tard, et une erreur signalée retire aussi les images qui y mènent."""
     keep = np.ones(8, bool)

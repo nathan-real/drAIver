@@ -30,6 +30,7 @@ MIN_PAIRS = 8  # En dessous, les paires de relais sont trop peu nombreuses pour 
 STEP = 0.5  # Taille des pas : un gain net (1 écart-type des points) déplace d'un demi-écart d'essai
 MAX_STEP = 0.6  # Pas maximal par mise à jour et par réglage, en écarts d'essai
 
+BRIDGE_ROUTES = ("c867a7b5",) * 2  # Pont jamais vu par le volant (aucun clip) : conduit 2 fois par chaque modèle
 SILENT_TRIALS = 8  # Essais de suite sans le moindre bruit, même le vent hors de la route : le son est sans doute coupé
 
 MENU_RETRIES, MENU_WAIT_S = 10, 60.0  # Menus bloqués : 10 nouveaux essais, un par minute, avant d'attendre quelqu'un
@@ -159,16 +160,21 @@ class Driver:
 
     def pairs(self, plans, done, record, abandon):
         """Conduit `plans` [(réglages, texte)], deux par deux sur la même route, et ajoute les bilans à `done`.
+        Un plan peut aussi donner le volant et la route : (réglages, texte, modèle, seed ou None).
 
         Route impossible : le premier essai de la paire est abandonné aussi, et les deux recommencent ailleurs."""
+        blocked = set()
         while len(done) < len(plans):
-            settings, status = plans[len(done)]
+            settings, status, wheel, route = (*plans[len(done)], None, None)[:4]
             second = len(done) % 2
+            if wheel:
+                self.env.world.use_steering(wheel)
             try:
-                result = self.trial(settings, done[-1]["route"] if second else None, status)
+                result = self.trial(settings, done[-1]["route"] if second else None if route in blocked else route, status)
             except BadRoute:
                 self.env.world.neutral()
                 self.log("Route abandonnée : la voiture ne peut plus repartir. La paire recommence sur une autre route.")
+                blocked.add(route)
                 if second:
                     abandon(done.pop())
                 continue
@@ -241,15 +247,15 @@ def train(driver, state, updates, run_dir, best_path=None):
             f"{row['accidents']:.1f} chocs et sorties par 10 min\n   nouveau réglage : {describe(state['centers'][-1])}")
 
 
-def verdict(blocks, seed=0):
+def verdict(blocks, seed=0, labels=("le réglage appris", "la règle 105 / 70")):
     """Écart de points par essai (appris - règle) et son incertitude à 95 %, par tirages au hasard des paires de relais."""
     rates = np.array([[b["points"] for b in blocks if b["learned"] == c] for c in (0, 1)])
     gaps = rates[1] - rates[0]
     picks = np.random.default_rng(seed).integers(len(gaps), size=(4000, len(gaps)))
     low, high = np.percentile(gaps[picks].mean(1), [2.5, 97.5])
     text = (f"TROP PEU DE RELAIS pour conclure : il faut au moins {MIN_PAIRS} paires." if len(gaps) < MIN_PAIRS else
-            "GAIN : le réglage appris fait mieux que la règle 105 / 70." if low > 0 else
-            "PERTE : le réglage appris fait moins bien que la règle 105 / 70." if high < 0 else
+            f"GAIN : {labels[0]} fait mieux que {labels[1]}." if low > 0 else
+            f"PERTE : {labels[0]} fait moins bien que {labels[1]}." if high < 0 else
             "PAS DE DIFFÉRENCE SÛRE avec cette durée.")
     return float(gaps.mean()), float(low), float(high), text
 
@@ -292,6 +298,50 @@ def compare(driver, settings, minutes, run_dir):
     return blocks, text
 
 
+def compare_wheels(driver, settings, wheels, minutes, run_dir, bridges=BRIDGE_ROUTES):
+    """Deux volants (ancien, nouveau), mêmes réglages de vitesse, mêmes routes, ordre alterné.
+
+    D'abord un pont jamais vu, compté à part ; le verdict ne porte que sur les routes tirées au hasard."""
+    log, blocks = driver.log, []
+    pairs = max(2, round(minutes * 60 / (2 * driver.trial_km / REFERENCE_KMH * 3600)))
+    routes = [*bridges, *[None] * pairs]
+    order = [(c, route) for i, route in enumerate(routes) for c in ((0, 1) if i % 2 == 0 else (1, 0))]
+    n_bridge, names = 2 * len(bridges), ("ANCIEN", "NOUVEAU")
+    log(f"\nVolants : ancien {wheels[0]}, nouveau {wheels[1]}. {len(order)} essais, dont {n_bridge} sur un pont.\n{describe(settings)}")
+
+    def save(result):
+        number = len(blocks)
+        use = result["learned"] = order[number - 1][0]
+        phase = "pont" if number <= n_bridge else "volant"
+        _record(run_dir, phase, number, use, settings, result)
+        log(f"  {number:2d}/{len(order)} {phase:6s} {names[use]:7s} | {result['route']} | {result['kmh']:3.0f} km/h | chocs {result['shocks']} | "
+            f"frott. {result['scrapes']} | sorties {result['exits']} | {result['points']:+6.1f} points")
+
+    try:
+        driver.pairs([(tuple(settings), f"Volant {names[c]} {n}/{len(order)}", wheels[c], route)
+                      for n, (c, route) in enumerate(order, start=1)],
+                     blocks, save, lambda result: _record(run_dir, "abandoned", 0, result["learned"], settings, result))
+    except (Stopped, KeyboardInterrupt):
+        log("\nArrêt demandé : bilan des paires terminées.")
+    blocks, lines, text = blocks[: len(blocks) // 2 * 2], [], None
+    for title, part in (("Pont jamais vu", blocks[:n_bridge]), ("Routes au hasard", blocks[n_bridge:])):
+        if not part:
+            continue
+        lines += ["", f"{title:18s}{'km/h':>8s}{'chocs':>8s}{'frott.':>8s}{'sorties':>9s}{'points par essai':>18s}"]
+        for use, name in enumerate(names):
+            own = [b for b in part if b["learned"] == use]
+            lines.append(f"{name:18s}{sum(b['km'] for b in own) / sum(b['seconds'] for b in own) * 3600:8.1f}"
+                         f"{sum(b['shocks'] for b in own):8d}{sum(b['scrapes'] for b in own):8d}{sum(b['exits'] for b in own):9d}"
+                         f"{np.mean([b['points'] for b in own]):+18.1f}")
+    if len(blocks) - n_bridge >= 4:
+        gap, low, high, text = verdict(blocks[n_bridge:], labels=("le nouveau volant", "l'ancien"))
+        lines += [f"Écart : {gap:+.1f} points par essai (95 % : {low:+.1f} à {high:+.1f})", text]
+    log("\n".join(lines))
+    with open(os.path.join(run_dir, "verdict.txt"), "a", encoding="utf-8") as file:
+        file.write("\n".join(lines) + "\n")
+    return blocks, text
+
+
 def measure_luck(driver, routes, run_dir):
     """La même règle deux fois sur chaque route. Retourne (hasard entre routes, hasard sur la même route), en points."""
     log, done, stopped = driver.log, [], False
@@ -327,8 +377,9 @@ def measure_luck(driver, routes, run_dir):
 
 
 def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, state=None, best_path=None, trial_km=TRIAL_KM,
-        repeat=0, start=START):
+        repeat=0, start=START, wheels=None):
     """Apprentissage puis comparaison, dans la même session. Ferme le monde à la fin. Retourne (state, conclusion).
+    wheels : (ancien volant, nouveau) : compare seulement ces deux modèles, sans apprentissage.
     start : réglages de départ d'une nouvelle session.
     repeat : d'abord, conduit deux fois la règle de départ sur `repeat` routes, pour mesurer le hasard."""
     control = control or NoControl()
@@ -341,6 +392,9 @@ def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, st
     try:
         if repeat:
             text = measure_luck(driver, repeat, run_dir)
+        if wheels:
+            text = compare_wheels(driver, tuple(start), wheels, minutes, run_dir)[1]
+            return state, text
         train(driver, state, updates, run_dir, best_path)
         if minutes and tuple(learned(state["centers"])) != START:
             text = compare(driver, learned(state["centers"]), minutes, run_dir)[1]

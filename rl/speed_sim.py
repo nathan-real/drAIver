@@ -126,7 +126,11 @@ class RouteWorld(ToyWorld):
 
     def __init__(self, seed=0, hills=True):
         self.road_rng = np.random.default_rng([seed, 1])
+        self.wheel = None
         super().__init__(seed, hills)
+
+    def use_steering(self, path):
+        self.wheel = path  # Sans effet ici : seulement pour vérifier l'ordre des essais
 
     def _extend(self):
         usual, self.rng = self.rng, self.road_rng

@@ -11,6 +11,7 @@ Points, réglages et raisons : rl/speed_settings.py. Méthode : rl/settings_trai
   uv run python train_rl_reglages.py --updates 2                                           # essai court, ~45 min
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json                 # la nuit : jusqu'à 14, ~5 h
   uv run python train_rl_reglages.py --resume rl_runs/<session>/state.json --compare 120   # comparaison avec la règle, 2 h
+  uv run python train_rl_reglages.py --volants model_rapide.pth model_ponts.pth --compare 90   # deux volants, mêmes routes
   uv run python train_rl_reglages.py --sim --updates 4 --compare 10                        # sans le jeu, quelques secondes
 
 Dans le jeu : couper tous les sons sauf les collisions, volume à 50 (son_jeu.py). Une notification compterait comme un choc.
@@ -76,6 +77,8 @@ def main():
     parser.add_argument("--compare", type=float, default=0, help="Comparaison finale avec la règle, en minutes (défaut : aucune)")
     parser.add_argument("--test-relance", type=int, default=0, metavar="N", help="Relance N routes deux fois, sans conduire")
     parser.add_argument("--test-hasard", type=int, default=0, metavar="N", help="Conduit la règle deux fois sur N routes")
+    parser.add_argument("--volants", nargs=2, metavar=("ANCIEN", "NOUVEAU"),
+                        help="Compare deux modèles de direction sur les mêmes routes, pendant --compare minutes, sans apprentissage")
     parser.add_argument("--output", help=f"Réglage enregistré (défaut : {MODEL}, rien avec --sim)")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
@@ -84,6 +87,12 @@ def main():
     if args.updates is None:
         args.updates = 0 if args.test_hasard else 14
 
+    if args.volants:
+        if args.resume or not args.compare:
+            parser.error("--volants va avec --compare, sans --resume")
+        for path in args.volants:
+            if not os.path.exists(path):
+                parser.error(f"{path} n'existe pas")
     if args.resume and args.depart:
         parser.error("--resume garde déjà ses réglages : ne pas ajouter --depart")
     start = load_settings(args.depart) if args.depart else START
@@ -129,7 +138,7 @@ def main():
         raise SystemExit(f"Impossible d'écouter le son du jeu : {env.sound.error}")
     print(f"Son écouté : {env.sound.name}. Seulement les collisions, volume du jeu à 50, PC silencieux.")
     run(env, args.updates, args.compare, seed=args.seed, run_dir=run_dir, control=control, state=state, best_path=output,
-        repeat=args.test_hasard, start=start)
+        repeat=args.test_hasard, start=start, wheels=args.volants)
     env.sound.close()
     if monitor is not None:
         monitor.close()
