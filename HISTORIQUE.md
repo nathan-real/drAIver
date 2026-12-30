@@ -1476,6 +1476,19 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
 
 **Suite :** refaire les deux chronos avec la règle et le son avant de conclure pour les routes sinueuses.
 
+**Chronos de la règle avec le son (30/12, 21 h 22 à 21 h 37)**, un trajet par route :
+
+| Route | Conduite | Temps | Chocs entendus | Gros chocs | Sorties | Points |
+|---|---|---|---|---|---|---|
+| `6a461b66`, 6,5 km | Règle 105 / 70 | 5 min 00 | 3 | 0 | 0 | -29 |
+| | Réglage appris | 4 min 23 | 7 | 2 | 1 | -47 à -57 |
+| `fcd12842`, 13 km | Règle 105 / 70 | 9 min 53 | 5 | 0 | 0 | -50 |
+| | Réglage appris | 8 min 49 | 12 | 1 | 3 | -59 à -89 |
+
+- **La règle n'était pas à 0 choc :** elle tape 0,41 fois par km ici, proche des 0,55 de la comparaison. Les anciens « 0 choc » venaient de F9, sans le son. Cela lève la contradiction notée plus haut.
+- **Sur ces deux routes, la règle a plus de points, mais le réglage appris est plus rapide** (36 s et 64 s). Un seul trajet chacun.
+- **Sur `fcd12842`, tout se joue dans la partie sinueuse :** km 0 à 6,5, règle 0 choc et réglage appris 10 ; km 6,5 à 13, règle 5 et réglage appris 2.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
