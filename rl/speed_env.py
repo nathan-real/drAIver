@@ -159,6 +159,10 @@ class SpeedEnv:
     def has_focus(self):
         return self.world.has_focus() if hasattr(self.world, "has_focus") else True
 
+    def take_focus(self):
+        if hasattr(self.world, "take_focus"):
+            self.world.take_focus()
+
     def close(self):
         self.world.neutral()
         if hasattr(self.world, "close"):

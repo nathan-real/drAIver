@@ -670,6 +670,32 @@ def test_covered_game_drops_the_rollout_then_resumes():
     assert "collecte en cours abandonnée" in text and "VS Code" in text and "reprise" in text
 
 
+def test_wait_visible_takes_the_focus_back():
+    from rl.trainer import FOCUS_WAIT, NoControl, wait_visible
+
+    class Env:
+        pad = type("Pad", (), {"neutral": lambda self: None})()
+        polls = clicks = 0
+        focus = False
+
+        def covered_by(self):
+            self.polls += 1
+            return "Moonlight" if self.polls < 5 else None
+
+        def has_focus(self):
+            return self.focus
+
+        def take_focus(self):
+            self.clicks += 1
+            if self.clicks == 1:
+                raise RuntimeError("écran en train de changer")
+            self.focus = True
+
+    env = Env()
+    assert wait_visible(env, NoControl(), lambda *a: None, sleep=lambda s: None) is None
+    assert env.clicks == 2 and 2 * FOCUS_WAIT < env.polls < 2 * FOCUS_WAIT + 30
+
+
 def test_wait_visible_needs_focus_and_can_be_stopped():
     from rl.trainer import wait_visible
 

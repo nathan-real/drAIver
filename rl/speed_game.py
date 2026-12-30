@@ -164,14 +164,21 @@ class GameWorld:
 
     def start_route(self, seed=None):
         """Relance la route `seed` à 0 km par les menus du jeu, ou une nouvelle si None. Retourne sa seed."""
+        self.neutral()
+        seed = self._menus().start_route(seed)
+        self.previous = None
+        return seed
+
+    def _menus(self):
         if self.menus is None:
             from .menus import GameMenus, WindowsHands
 
             self.menus = GameMenus(self.live.grab, WindowsHands(self.hwnd))
-        self.neutral()
-        seed = self.menus.start_route(seed)
-        self.previous = None
-        return seed
+        return self.menus
+
+    def take_focus(self):
+        """Clique sur le ciel pour redonner la main au jeu. Refuse si une fenêtre le recouvre."""
+        self._menus().hands.take_focus()
 
     def covered_by(self):
         import fenetre_jeu

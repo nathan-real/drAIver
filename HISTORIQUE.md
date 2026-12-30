@@ -1521,6 +1521,12 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
 
 **Suite :** `train_rl_reglages.py --volants model_rapide.pth model_conducteur_volant.pth model_conducteur.pth --depart model_rl_conduite.json --compare 90` : volant seul, puis volant et pédales, chacun contre la version actuelle. Le RL partira de la meilleure version. Point d'arrêt : si rien ne bat la version actuelle vers le 8 janvier, on la garde et on écrit le rapport.
 
+**Nuits à distance (30/12).** Nathan part 3 jours et lancera les nuits avec Moonlight, qui peut changer la sortie son et prendre
+la main sur le jeu. `son_jeu.py` (`AllSounds`) écoute donc toutes les sorties son à la fois, garde le bruit le plus fort et suit
+celles qui apparaissent ou disparaissent. Si le jeu reste visible sans avoir la main pendant 2 min, le programme clique dessus.
+Testé avec de fausses sorties, et l'ouverture des vraies sorties du PC marche. Pas encore essayé avec Moonlight : il reste à
+vérifier que les chocs gardent la même force sur sa sortie son.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*

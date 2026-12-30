@@ -6,6 +6,7 @@ l'impact l'est. Dès qu'on entend quelque chose, c'est donc que la voiture touch
   uv run python son_jeu.py      # affiche chaque bruit entendu : sa force et sa durée. Ctrl+C : quitter
 
 On écoute la sortie son par défaut de Windows, donc TOUT ce que joue le PC : couper la musique, Discord et les notifications.
+Les nuits de RL écoutent toutes les sorties à la fois (AllSounds) : Moonlight en change quand on se connecte ou se déconnecte.
 Le volume du jeu change la force mesurée : ne plus y toucher entre deux sessions.
 """
 
@@ -135,6 +136,84 @@ class GameSound:
     def close(self):
         self.stopping.set()
         self.thread.join(2)
+
+
+def all_loopbacks():
+    """{identifiant: source pour GameSound} de toutes les sorties son présentes en ce moment."""
+    import soundcard
+
+    warnings.filterwarnings("ignore", category=soundcard.SoundcardRuntimeWarning)
+
+    def source(speaker):
+        return lambda: (speaker.name, soundcard.get_microphone(speaker.id, include_loopback=True)
+                        .recorder(RATE, channels=1, blocksize=BLOCK))
+
+    return {speaker.id: source(speaker) for speaker in soundcard.all_speakers()}
+
+
+class AllSounds:
+    """Comme GameSound, mais sur toutes les sorties son à la fois : le bruit le plus fort compte. Une sortie qui apparaît est
+    ajoutée, une sortie qui disparaît est oubliée. `take()` ne rend nan que si plus aucune n'est écoutée depuis `patience` s."""
+
+    def __init__(self, sources=all_loopbacks, every=2.0, patience=20.0):
+        self.sources, self.every, self.patience = sources, every, patience
+        self.sounds, self.error, self.lock = {}, None, threading.Lock()
+        self.heard_at, self.stopping = time.monotonic(), threading.Event()
+        self._refresh()
+        if not self.sounds:
+            self.error = self.error or RuntimeError("aucune sortie son")
+        self.thread = threading.Thread(target=self._watch, daemon=True)
+        self.thread.start()
+
+    @property
+    def name(self):
+        with self.lock:
+            return ", ".join(sound.name for sound in self.sounds.values())
+
+    def _refresh(self):
+        try:
+            present = self.sources()
+        except Exception as error:  # Windows change de sortie en ce moment même
+            self.error = error
+            return
+        with self.lock:
+            old = dict(self.sounds)
+        alive = {key: sound for key, sound in old.items() if key in present and sound.error is None and sound.thread.is_alive()}
+        for key in present.keys() - alive.keys():
+            sound = GameSound(source=present[key])
+            if sound.error is None:
+                alive[key] = sound
+            else:
+                self.error = sound.error
+        with self.lock:
+            self.sounds = alive
+        for key, sound in old.items():
+            if alive.get(key) is not sound:
+                sound.close()
+        if alive:
+            self.error, self.heard_at = None, time.monotonic()
+
+    def _watch(self):
+        while not self.stopping.wait(self.every):
+            self._refresh()
+
+    def take(self):
+        with self.lock:
+            peaks = [sound.take() for sound in self.sounds.values()]
+        peaks = [peak for peak in peaks if not np.isnan(peak)]
+        if peaks:
+            self.heard_at = time.monotonic()
+            return max(peaks)
+        if time.monotonic() - self.heard_at < self.patience:
+            return 0.0
+        self.error = self.error or RuntimeError("aucune sortie son")
+        return float("nan")
+
+    def close(self):
+        self.stopping.set()
+        self.thread.join(5)
+        for sound in self.sounds.values():
+            sound.close()
 
 
 def main():

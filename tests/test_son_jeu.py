@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from rl.speed_trainer import ImageLog, NoControl  # noqa: E402
-from son_jeu import BLOCK, RATE, Contacts, GameSound, Noises, level  # noqa: E402
+from son_jeu import BLOCK, RATE, AllSounds, Contacts, GameSound, Noises, level  # noqa: E402
 
 
 class FakeStream:
@@ -72,6 +72,41 @@ def test_contacts_are_paid_once():
     steps = [contacts.step(s) for s in strengths]
     assert [s[0] for s in steps if s[0]] == [2, 8, 5, 2, 10]  # Un gros choc (15 en tout), un frottement, un choc
     assert sum(s[1] for s in steps) == 3 and sum(s[2] for s in steps) == 2
+
+
+class Shocks(FakeStream):
+    """Un bruit continu de la force donnée."""
+
+    def __init__(self, strength, broken=False):
+        super().__init__(broken)
+        self.strength = strength
+
+    def record(self, frames):
+        super().record(frames)
+        return np.full((frames, 1), self.strength, dtype=np.float32)
+
+
+def test_all_outputs():
+    """Moonlight coupe une sortie et en ajoute une autre : on entend toujours le jeu, sans arrêt ni double compte."""
+    present = {"casque": lambda: ("casque", Shocks(0.0)), "ecran": lambda: ("écran", Shocks(0.1))}
+    sounds = AllSounds(lambda: dict(present), every=0.05, patience=0.6)
+    time.sleep(0.1)
+    assert abs(sounds.take() - 0.1) < 1e-6 and sounds.error is None and "casque" in sounds.name
+    del present["ecran"]
+    present["moonlight"] = lambda: ("moonlight", Shocks(0.3))
+    time.sleep(0.4)
+    sounds.take()
+    time.sleep(0.05)
+    assert abs(sounds.take() - 0.3) < 1e-6 and "écran" not in sounds.name
+    present.clear()
+    time.sleep(0.2)
+    assert sounds.take() == 0.0  # Changement en cours : on patiente
+    time.sleep(0.8)
+    assert np.isnan(sounds.take()) and sounds.error
+    present["casque"] = lambda: ("casque", Shocks(0.2))
+    time.sleep(0.3)
+    assert abs(sounds.take() - 0.2) < 1e-6 and sounds.error is None
+    sounds.close()
 
 
 def test_broken_sound_card():

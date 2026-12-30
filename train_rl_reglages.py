@@ -33,7 +33,7 @@ from rl.menus import MenuError
 from rl.settings_trainer import KIND, POINTS, load_settings, load_wheel, run
 from rl.speed_settings import NAMES, START, SettingsConfig, SettingsEnv
 from rl.speed_trainer import Stopped
-from son_jeu import GameSound
+from son_jeu import AllSounds
 from train_rl_vitesse import countdown
 
 MODEL = "model_rl_conduite.json"  # model_rl_reglages.json : les 4 réglages appris le 29/12/2026, gardés pour comparer
@@ -150,7 +150,7 @@ def main():
         return test_restart(world, args.test_relance)
     env = SettingsEnv(world, config)
     env.monitor = monitor
-    env.sound = world.sound if args.sim else GameSound()
+    env.sound = world.sound if args.sim else AllSounds()
     if env.sound.error:
         env.close()
         raise SystemExit(f"Impossible d'écouter le son du jeu : {env.sound.error}")

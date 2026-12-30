@@ -57,11 +57,15 @@ def covered_by(env):
     return env.covered_by() if hasattr(env, "covered_by") else None
 
 
+FOCUS_WAIT = 600  # Contrôles, un toutes les 0,2 s : 2 min
+
+
 def wait_visible(env, control, log, monitor=None, sleep=time.sleep):
     """Si une fenêtre recouvre le jeu, attend que le jeu soit visible ET au premier plan depuis ~1 s.
 
     Le premier plan est exigé car la touche R part vers la fenêtre active. Retourne "stop" si Échap
-    est pressé, sinon None (tout de suite si rien ne recouvre le jeu)."""
+    est pressé, sinon None (tout de suite si rien ne recouvre le jeu).
+    Jeu visible mais sans la main pendant 2 min (Moonlight déconnecté la nuit) : le programme clique dessus."""
     name = covered_by(env)
     if name is None:
         return None
@@ -69,11 +73,20 @@ def wait_visible(env, control, log, monitor=None, sleep=time.sleep):
     log(f"\nPause : la fenêtre « {name} » recouvre le jeu. Cliquez sur le jeu pour reprendre (Échap : arrêter).")
     if monitor is not None:
         monitor.update(status="Pause : le jeu est recouvert. Cliquez dessus pour reprendre.")
-    clear = 0
+    clear = idle = 0
     while clear < 5:
         if control.poll() == "stop":
             return "stop"
-        clear = clear + 1 if covered_by(env) is None and env.has_focus() else 0
+        visible, focus = covered_by(env) is None, env.has_focus()
+        clear = clear + 1 if visible and focus else 0
+        idle = idle + 1 if visible and not focus else 0
+        if idle >= FOCUS_WAIT and hasattr(env, "take_focus"):
+            idle = 0
+            log("Personne n'a cliqué sur le jeu depuis 2 min : je lui redonne la main.")
+            try:
+                env.take_focus()
+            except Exception as error:  # Fenêtre arrivée entre-temps, écran qui change : nouvel essai dans 2 min
+                log(f"Impossible pour l'instant : {error}")
         sleep(0.2)
     log("Le jeu est de nouveau visible : reprise.")
     return None
