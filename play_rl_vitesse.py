@@ -32,6 +32,7 @@ from rl.steer_env import SteerEnv, load_steer_config
 from rl.steer_trainer import steer_policy
 from rl.speed_trainer import ImageLog, NoControl, Stopped, drive, summarize
 from son_jeu import GameSound, SoundLost
+from tester_manette import choose_pad
 from train_rl_vitesse import BEST_MODEL, countdown
 
 ROUTE = "6a461b66"  # Graine (seed) de la route des mesures sur 6,5 km : la même pour Nathan, la règle et le RL
@@ -138,6 +139,7 @@ def main():
         world, control = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=config.steering_model,
                                    steering_gain=args.gain,
                                    far_model=config.far_model), F9Control()
+        choose_pad(world.pad)
         countdown()
 
     print(f"Route attendue : graine {args.route} (autre route : --route <graine>)")

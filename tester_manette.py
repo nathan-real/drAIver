@@ -8,6 +8,7 @@ manette de l'IA n'existe que quand un programme de l'IA est lancé. Ctrl + C pou
 """
 
 import ctypes
+import threading
 import time
 
 DURATION, GAS = 120, 0.6
@@ -28,6 +29,29 @@ def cycle(pad, duration=DURATION, sleep=time.sleep):
             pad.neutral()
             sleep(3)
     finally:
+        pad.neutral()
+
+
+def choose_pad(pad, ask=input):
+    """Attend que Nathan ait choisi la manette de l'IA dans les réglages du jeu, qui la change parfois de numéro (Moonlight,
+    30/12). Le jeu ne montre une manette que si elle bouge : petits appuis sur l'accélérateur jusqu'à Entrée."""
+    ready = threading.Event()
+
+    def pulse():
+        while not ready.is_set():
+            pad.send(0.0, GAS, 0.0)
+            ready.wait(0.3)
+            pad.neutral()
+            ready.wait(1.2)
+
+    thread = threading.Thread(target=pulse, daemon=True)
+    thread.start()
+    try:
+        ask("Manette de l'IA branchée. Choisis-la dans les réglages du jeu, vérifie que la voiture avance un peu sur la route, "
+            "puis reviens ici et appuie sur Entrée : ")
+    finally:
+        ready.set()
+        thread.join()
         pad.neutral()
 
 

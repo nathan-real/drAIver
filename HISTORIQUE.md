@@ -1532,6 +1532,11 @@ ressemblance 0,59 avec son modèle, contre 0,77 pour la remise à zéro, prise �
 remise à zéro (reconnue à 0,97), juste au-dessus. Vraie capture ajoutée aux tests. Aucune mauvaise route n'a été lancée : la
 vérification de la seed bloquait.
 
+**Manette ignorée par le jeu (30/12, avec Moonlight).** Windows voyait bien la manette virtuelle, mais le jeu écoutait la manette
+n° 0 alors que celle de l'IA avait pris un autre numéro (réglage passé de 0 à 2 quand Nathan l'a choisie). La raison du changement
+de numéro n'est pas connue. Les programmes attendent maintenant, avant de partir, que la manette soit choisie dans le jeu
+(`choose_pad`, dans `tester_manette.py`), avec de petits appuis sur l'accélérateur pour qu'elle apparaisse.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*

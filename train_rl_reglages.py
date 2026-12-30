@@ -34,6 +34,7 @@ from rl.settings_trainer import KIND, POINTS, load_settings, load_wheel, run
 from rl.speed_settings import NAMES, START, SettingsConfig, SettingsEnv
 from rl.speed_trainer import Stopped
 from son_jeu import AllSounds
+from tester_manette import choose_pad
 from train_rl_vitesse import countdown
 
 MODEL = "model_rl_conduite.json"  # model_rl_reglages.json : les 4 réglages appris le 29/12/2026, gardés pour comparer
@@ -145,6 +146,7 @@ def main():
         world = GameWorld("cuda" if torch.cuda.is_available() else "cpu", steering_model=config.steering_model,
                           far_model=config.far_model)
         control, output = F9Control(), args.output or MODEL
+        choose_pad(world.pad)
         countdown()
     if args.test_relance:
         return test_restart(world, args.test_relance)
