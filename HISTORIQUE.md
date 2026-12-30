@@ -64,7 +64,7 @@ Objectifs par priorité :
 | 26 | 24/12/2026 | Nuit de RL à partir de 105 / 70 | 79 → 93 km/h, mais presque le même écart partout ; chronos : plus rapide que la règle, mais 10 chocs en 6,5 km et 12 en 13 km, contre 0 |
 | 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; essai de 2 h, puis une nuit avec 5 boutons : aucun gain, piste arrêtée comme prévu |
 | 28 | 28/12/2026 | RL des réglages : 4 nombres, essais de 2 min 30 | Cause de l'échec du RL de vitesse trouvée (essais d'1 s trop courts) ; nouveau RL codé, meilleur que la règle en simulation ; première nuit dans le jeu : plus rapide (88 contre 81 km/h), puis comparaison sur 47 routes : **gain sûr de +20 points par essai** (88 contre 80 km/h, sans plus de chocs) |
-| 29 | 30/12/2026 | RL des réglages élargi : 8 nombres, avec pédales et volant | Codé et vérifié en simulation ; pas encore essayé dans le jeu |
+| 29 | 30/12/2026 | RL des réglages élargi : 8 nombres, avec pédales et volant | Une nuit dans le jeu (112 essais) : aucun gain visible, aucun des 8 réglages n'a d'effet net sur les points |
 
 ---
 
@@ -1434,17 +1434,27 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
 
 **Suite :** choisir le volant (comparaison de nuit), puis `train_rl_reglages.py --depart model_rl_reglages.json --volant <modèle>`. Résultat dans `model_rl_conduite.json` ; `model_rl_reglages.json` reste intact. Comparaison finale contre la règle, ou contre d'autres réglages avec `--contre`.
 
+**Nuit du 30/12** (`rl_runs/reglages_20261230_025400`, 2 h 54 à 7 h 48, départ `model_rl_reglages.json`, volant `model_rapide.pth`) : 112 essais sur 56 routes, sans arrêt. Réglage obtenu, dans `model_rl_conduite.json` : 107 / 100 / 88 km/h, anticipation 1,01, reprise 12,9, pédales 0,84, frein dès +7,5, volant x 0,97. Départ : 107 / 93 / 85, 1,06, 10, 0,8, 7, 1.
+
+- **Pas de progrès visible :** +4,7 ± 4,3 points par essai pour les mises à jour 1 à 7, +3,6 ± 5,3 pour 8 à 14, sans la route `9adcfd8d`. Les routes changent, donc ce n'est pas une comparaison directe.
+- **Aucun réglage n'a d'effet net sur les points** (régression sur les paires, intervalles à 95 % qui contiennent tous 0). Par cran d'exploration : pédales +0,1 : -2,9 à +2,6 points ; volant +0,1 : -3,4 à +3,3 ; reprise +4 : -2,6 à +2,3. Un effet de quelques points reste possible.
+- **Virage serré :** viser 8 km/h de plus gagne environ 3 s, mais les accidents en coûtent à peu près autant (-3,6 points, entre -6,9 et -0,5).
+- **Route `9adcfd8d` :** -446 et -264 points, 13 replacements en tout, premières sorties vers le km 1,6 dans les deux essais. Mise à part dans les calculs ci-dessus ; cause pas encore regardée.
+- Le réglage du volant est bien appliqué : la correction notée dans le journal suit le réglage sur les 112 essais.
+
+**Décision / suite :** pas de deuxième nuit d'apprentissage. Il manque la comparaison au son entre la règle 105 / 70 et le réglage appris : celle des 47 routes (étape 28) comptait les chocs avec l'ancien détecteur.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
 
 - **Ce qui marche :** `main.py --target-speed` (étape 19) : **aucune sortie en 5,6 min**, à 69 km/h de moyenne. `model.pth` donne la direction, `model_virage.pth` annonce les virages, `model_vitesse.pth` estime la vitesse à l'image, et `vitesse_visee.py` choisit les pédales.
-- **En cours :** RL des réglages de vitesse (étape 28), gain sûr contre la règle 105 / 70 sur 47 routes (+20 points par essai), premiers chronos : 4 min 35 et 8 min 59, plus rapides mais avec des chocs. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
+- **En cours :** RL des réglages de vitesse (étape 28), plus rapide que la règle 105 / 70 sur 47 routes (149 s contre 135 s par essai), mais chocs comptés avec l'ancien détecteur, donc à recomparer au son ; RL à 8 réglages (étape 29) : aucun gain visible de plus. Premiers chronos : 4 min 35 et 8 min 59, plus rapides mais avec des chocs. Versions précédentes : accélérateur fixe à 0,4 (6 sorties en 5 min), `--speed-rule` avec ou sans `--anticipate` (2 sorties). La longue session de RL a échoué (étape 18). Toutes les captures se font dans la fenêtre fixe de 1280 × 720 (`uv run python lancer_jeu.py` avant tout le reste).
 - **Vision du RL :** adaptée à la caméra capot (étape 12) et revue sur 16 captures (étape 16) ; toucher une barrière compte comme une sortie de route.
 - **Vitesse du RL :** mesurée par vision en tâche de fond à environ 80 images/s (étape 14). Fiable en ligne droite, pas sur la carte à virages. Depuis l'étape 15, elle ne sert plus qu'à détecter la voiture arrêtée : la récompense passe par le frein (mode « toujours à fond »).
 - **Prochaines étapes :**
   1. base validée : 105 / 70 avec le frein adouci, 5 min 02 et 0 choc (étape 25) ;
-  2. proposé : améliorer le détecteur de chocs, clips de ponts et nouveau volant, puis RL avec plus de réglages (pédales et volant) ;
+  2. comparer au son la règle 105 / 70 et `model_rl_conduite.json` (étape 29), puis chronos sur les deux routes de mesure. Chocs au son, clips de ponts et RL à 8 réglages : faits ; volant des ponts écarté (étape 28) ;
   3. RL du volant arrêté (étape 27) : aucun gain. Tester la règle 105 / 70 telle quelle dans 3 ou 4 autres conditions (nuit, météo, cartes) ;
   4. vérifier la vision sur les ponts dès qu'on en trouve un.
 - **Si le RL a du mal au départ :** réenregistrer le dataset supervisé dans la fenêtre fixe et réentraîner `model.pth` (étape 10).

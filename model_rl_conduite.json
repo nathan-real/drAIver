@@ -1,0 +1,15 @@
+{
+ "kind": "reglages",
+ "settings": {
+  "straight": 106.516,
+  "middle": 99.719,
+  "turn": 87.574,
+  "anticipation": 1.01,
+  "rise": 12.919,
+  "pedals": 0.838,
+  "brake_over": 7.492,
+  "wheel": 0.965
+ },
+ "updates": 14,
+ "steering_model": "model_rapide.pth"
+}
