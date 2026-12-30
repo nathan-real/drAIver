@@ -1415,6 +1415,12 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
   - 18 routes au hasard : ancien +7,7, nouveau +2,7. Écart -5,0 (95 % : -14,8 à +5,7), donc **pas de différence sûre**. Chocs 17 contre 25, sorties 1 contre 3 ; gros chocs (0,2 et plus) 7 contre 3.
   - Aucune fausse sortie vue par la détection à l'image sur ce pont ; les 2 sorties de l'ancien volant sont réelles (vitesse tombée, R).
   - **Décision :** ne pas trancher encore. Refaire une comparaison plus longue la nuit, puis regrouper les routes au hasard des deux sessions.
+- **Deuxième comparaison (30/12, 0 h 11 - 2 h 52, session `reglages_20261230_001156`, arrêtée avant la fin prévue) :**
+  - Règle fixée avant : garder le nouveau volant s'il perd moins de 5 points sur l'ensemble des deux sessions.
+  - 46 routes au hasard en tout : ancien +3,6, nouveau -9,3. Écart **-12,9** (95 % : -23,2 à -2,8). Chocs 56 contre 108, sorties 7 contre 15.
+  - Pont `c867a7b5`, 2 passages chacun cette nuit : sorties 9 contre 1, le nouveau y reste bien meilleur.
+  - Limite : arrêt décidé en voyant le bilan provisoire (45 routes). Il aurait fallu environ +14 points par essai sur les 20 routes restantes pour changer la décision.
+  - **Décision :** on garde `model_rapide.pth`. Les clips de ponts ont amélioré les ponts, mais la conduite est moins bonne ailleurs.
 
 ### Étape 29 : RL des réglages élargi aux pédales et au volant
 
