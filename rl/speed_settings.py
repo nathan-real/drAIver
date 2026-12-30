@@ -96,6 +96,9 @@ class SettingsEnv(SpeedEnv):
     def _steer(self, r):
         """Volant du modèle, de plus en plus multiplié entre « ligne droite » et « virage serré ». La règle, elle, voit
         toujours celui du modèle : la vitesse visée ne dépend pas de ce réglage."""
+        if r.pedals is not None:  # Conducteur complet : ces réglages ne le concernent pas
+            self.correction = 0.0
+            return r.steering
         tight = min(max((abs(r.steering) - STEER_STRAIGHT) / (STEER_TURN - STEER_STRAIGHT), 0.0), 1.0)
         sent = min(max(r.steering * (1 + tight * (self.wheel - 1)), -1.0), 1.0)
         self.correction = sent - r.steering  # Notée dans le journal des images

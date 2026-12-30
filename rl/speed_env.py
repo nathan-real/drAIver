@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from conducteur import split_pedals
 from regle_vitesse import STOPPED_CHANGE
 from vitesse_visee import MAX_SPEED_RISE, TargetSpeedRule
 
@@ -126,6 +127,7 @@ class Reading:
     change: float | None = None  # Écart avec l'image précédente (voiture arrêtée ?)
     features: np.ndarray = field(default_factory=lambda: np.zeros(N_FEATURES, np.float32))
     position: float | None = 0.0  # Place sur la route : 0 = milieu, -1 / +1 = bords, None = route non vue
+    pedals: float | None = None  # Conducteur complet (conducteur.py) : -1 = frein à fond, 1 = accélérateur à fond. None : la règle décide
 
 
 class SpeedEnv:
@@ -196,6 +198,9 @@ class SpeedEnv:
                 gas, brake = 0.0, self.config.strong_brake_force
             elif brake:  # Entre les deux seuils : on lève seulement le pied
                 gas, brake = 0.0, 0.0
+        if r.pedals is not None:
+            self.braking = False
+            gas, brake = split_pedals(r.pedals, kmh)
         self.pedals = (gas, brake)
         self.world.send(self._steer(r), gas, brake)
         speed = self.rule.speed if r.kmh is not None else 0.0  # Vitesse inconnue : pas de points

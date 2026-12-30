@@ -307,11 +307,12 @@ def compare(driver, settings, minutes, run_dir, against=START):
     return blocks, text
 
 
-def compare_wheels(driver, settings, wheels, minutes, run_dir, bridges=BRIDGE_ROUTES):
+def compare_wheels(driver, settings, wheels, minutes, run_dir, bridges=BRIDGE_ROUTES, tag=""):
     """Deux volants (ancien, nouveau), mêmes réglages de vitesse, mêmes routes, ordre alterné.
 
-    D'abord un pont jamais vu, compté à part ; le verdict ne porte que sur les routes tirées au hasard."""
-    log, blocks = driver.log, []
+    D'abord un pont jamais vu, compté à part ; le verdict ne porte que sur les routes tirées au hasard.
+    tag : ajouté au nom des essais dans trials.csv, quand la session compare plusieurs volants."""
+    log, blocks, stopped = driver.log, [], False
     pairs = max(2, round(minutes * 60 / (2 * driver.trial_km / REFERENCE_KMH * 3600)))
     routes = [*bridges, *[None] * pairs]
     order = [(c, route) for i, route in enumerate(routes) for c in ((0, 1) if i % 2 == 0 else (1, 0))]
@@ -321,7 +322,7 @@ def compare_wheels(driver, settings, wheels, minutes, run_dir, bridges=BRIDGE_RO
     def save(result):
         number = len(blocks)
         use = result["learned"] = order[number - 1][0]
-        phase = "pont" if number <= n_bridge else "volant"
+        phase = ("pont" if number <= n_bridge else "volant") + tag
         _record(run_dir, phase, number, use, settings, result)
         log(f"  {number:2d}/{len(order)} {phase:6s} {names[use]:7s} | {result['route']} | {result['kmh']:3.0f} km/h | chocs {result['shocks']} | "
             f"frott. {result['scrapes']} | sorties {result['exits']} | {result['points']:+6.1f} points")
@@ -331,8 +332,9 @@ def compare_wheels(driver, settings, wheels, minutes, run_dir, bridges=BRIDGE_RO
                       for n, (c, route) in enumerate(order, start=1)],
                      blocks, save, lambda result: _record(run_dir, "abandoned", 0, result["learned"], settings, result))
     except (Stopped, KeyboardInterrupt):
+        stopped = True
         log("\nArrêt demandé : bilan des paires terminées.")
-    blocks, lines, text = blocks[: len(blocks) // 2 * 2], [], None
+    blocks, lines, text = blocks[: len(blocks) // 2 * 2], ["", f"{wheels[0]} contre {wheels[1]}"], None
     for title, part in (("Pont jamais vu", blocks[:n_bridge]), ("Routes au hasard", blocks[n_bridge:])):
         if not part:
             continue
@@ -348,6 +350,8 @@ def compare_wheels(driver, settings, wheels, minutes, run_dir, bridges=BRIDGE_RO
     log("\n".join(lines))
     with open(os.path.join(run_dir, "verdict.txt"), "a", encoding="utf-8") as file:
         file.write("\n".join(lines) + "\n")
+    if stopped:
+        raise Stopped
     return blocks, text
 
 
@@ -388,7 +392,7 @@ def measure_luck(driver, routes, run_dir):
 def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, state=None, best_path=None, trial_km=TRIAL_KM,
         repeat=0, start=START, wheels=None, against=START):
     """Apprentissage puis comparaison, dans la même session. Ferme le monde à la fin. Retourne (state, conclusion).
-    wheels : (ancien volant, nouveau) : compare seulement ces deux modèles, sans apprentissage.
+    wheels : (ancien volant, nouveau, ...) : compare seulement chaque nouveau à l'ancien, sans apprentissage. `minutes` pour chacun.
     start : réglages de départ d'une nouvelle session. against : référence de la comparaison finale.
     repeat : d'abord, conduit deux fois la règle de départ sur `repeat` routes, pour mesurer le hasard."""
     control = control or NoControl()
@@ -403,7 +407,8 @@ def run(env, updates, minutes, seed=0, run_dir=None, control=None, log=print, st
         if repeat:
             text = measure_luck(driver, repeat, run_dir)
         if wheels:
-            text = compare_wheels(driver, tuple(start), wheels, minutes, run_dir)[1]
+            for n, new in enumerate(wheels[1:], start=1):
+                text = compare_wheels(driver, tuple(start), (wheels[0], new), minutes, run_dir, tag=str(n) if n > 1 else "")[1]
             return state, text
         train(driver, state, updates, run_dir, best_path)
         if minutes and tuple(learned(state["centers"])) != tuple(against):

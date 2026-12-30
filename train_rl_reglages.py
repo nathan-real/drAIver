@@ -80,8 +80,9 @@ def main():
     parser.add_argument("--compare", type=float, default=0, help="Comparaison finale avec la règle, en minutes (défaut : aucune)")
     parser.add_argument("--test-relance", type=int, default=0, metavar="N", help="Relance N routes deux fois, sans conduire")
     parser.add_argument("--test-hasard", type=int, default=0, metavar="N", help="Conduit la règle deux fois sur N routes")
-    parser.add_argument("--volants", nargs=2, metavar=("ANCIEN", "NOUVEAU"),
-                        help="Compare deux modèles de direction sur les mêmes routes, pendant --compare minutes, sans apprentissage")
+    parser.add_argument("--volants", nargs="+", metavar="MODÈLE",
+                        help="L'ancien volant, puis un ou plusieurs nouveaux : chacun est comparé à l'ancien sur les mêmes routes, "
+                             "pendant --compare minutes, sans apprentissage")
     parser.add_argument("--output", help=f"Réglage enregistré (défaut : {MODEL}, rien avec --sim)")
     parser.add_argument("--sim", action="store_true", help="Petit monde simulé à la place du jeu")
     parser.add_argument("--sans-suivi", action="store_true", help="Pas de fenêtre de suivi à droite du jeu")
@@ -91,6 +92,8 @@ def main():
         args.updates = 0 if args.test_hasard else 14
 
     if args.volants:
+        if len(args.volants) < 2:
+            parser.error("--volants : donner l'ancien, puis au moins un nouveau")
         if args.resume or not args.compare:
             parser.error("--volants va avec --compare, sans --resume")
         for path in args.volants:
@@ -99,7 +102,7 @@ def main():
     if args.resume and (args.depart or args.volant):
         parser.error("--resume garde déjà ses réglages et son volant : ne pas ajouter --depart ni --volant")
     if args.volant and args.volants:
-        parser.error("--volants compare déjà deux volants : ne pas ajouter --volant")
+        parser.error("--volants donne déjà les volants : ne pas ajouter --volant")
     for path in (args.depart, args.volant, args.contre):
         if path and not os.path.exists(path):
             parser.error(f"{path} n'existe pas")

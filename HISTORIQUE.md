@@ -65,6 +65,7 @@ Objectifs par priorité :
 | 27 | 26/12/2026 | RL du volant, avec comparaison intégrée | Correction de ±0,3 ajoutée au volant supervisé ; essai de 2 h, puis une nuit avec 5 boutons : aucun gain, piste arrêtée comme prévu |
 | 28 | 28/12/2026 | RL des réglages : 4 nombres, essais de 2 min 30 | Cause de l'échec du RL de vitesse trouvée (essais d'1 s trop courts) ; nouveau RL codé, meilleur que la règle en simulation ; première nuit dans le jeu : plus rapide (88 contre 81 km/h), puis comparaison sur 47 routes : **gain sûr de +20 points par essai** (88 contre 80 km/h, sans plus de chocs) |
 | 29 | 30/12/2026 | RL des réglages élargi : 8 nombres, avec pédales et volant | Une nuit (112 essais) sans progrès visible, mais le réglage obtenu bat nettement la règle 105 / 70, chocs comptés au son : +38 points par essai sur 24 routes |
+| 30 | 30/12/2026 | Diagnostic, puis nouveau conducteur : image et vitesse -> volant et pédales | Volant plus franc hors du jeu (73 % de la force de Nathan en virage serré, contre 65 %) ; pédales encore faibles ; pas encore essayé dans le jeu |
 
 ---
 
@@ -1488,6 +1489,37 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
 - **La règle n'était pas à 0 choc :** elle tape 0,41 fois par km ici, proche des 0,55 de la comparaison. Les anciens « 0 choc » venaient de F9, sans le son. Cela lève la contradiction notée plus haut.
 - **Sur ces deux routes, la règle a plus de points, mais le réglage appris est plus rapide** (36 s et 64 s). Un seul trajet chacun.
 - **Sur `fcd12842`, tout se joue dans la partie sinueuse :** km 0 à 6,5, règle 0 choc et réglage appris 10 ; km 6,5 à 13, règle 5 et réglage appris 2.
+
+### Étape 30 : diagnostic, et nouveau conducteur
+
+**Date :** 30/12/2026 · **Auteurs :** Nathan (questions, idées), Claude
+
+**Diagnostic (demande de Nathan : pourquoi autant de mal ?) :**
+
+1. **Le volant ne connaît pas la vitesse.** Il voit une image, sans mémoire. Depuis novembre, on règle la vitesse autour de lui.
+2. **Le RL des réglages apprend très peu :** une nuit = environ 225 000 images, mais 112 notes, pour 8 nombres.
+3. **La règle interdit la conduite de Nathan.** Clips rapides : accélérateur à fond 47 % du temps, relâché 26 %, 103 km/h en virage serré, plus de 107 km/h 51 % du temps. IA (réglage appris) : 0 %, 7 %, 88 à 89 km/h, et 107 km/h visés au plus.
+
+**La résolution est-elle trop faible ? (question de Nathan) Non.** Même réseau, 27 min de conduite (`dataset/speed`), 3 découpages. Repérer un virage serré 0,5 à 1 s avant (0,5 = hasard, 1 = parfait) : 0,67 en 64, 128 et 320 pixels de large ; **0,79 avec la vitesse en plus**, 0,76 avec 3 images et sans la vitesse. Une partie du gain peut venir de ce que Nathan ralentit déjà avant les virages.
+
+**Ce qui a été fait :** `conducteur.py` et `train_conducteur.py`. Un seul réseau reçoit l'image et la vitesse estimée, et donne une probabilité par geste possible (21 pour le volant, 5 pour les pédales). Mêmes clips et mêmes clips de test que `model_rapide.pth`, sans les ponts. Pédales apprises seulement sur les clips rapides. Sous 50 km/h, accélérateur à fond : les clips ne montrent presque pas de départ.
+
+**Résultat hors du jeu :**
+
+| Clips de test | Erreur `model_rapide.pth` | Nouveau | Force en virage serré, ancien | Nouveau |
+|---|---|---|---|---|
+| Rapides | 0,0415 | 0,0370 | 65 % | 73 % |
+| Conduite normale | 0,0362 | 0,0349 | 72 % | 83 % |
+| Récupération | 0,1227 | 0,1310 | 59 % | 67 % |
+| Forêt (402 images) | 0,0302 | 0,0433 | 77 % | 85 % |
+
+- La vitesse elle-même apporte peu au volant ici (0,0378 quand elle est cachée) : le gain vient surtout du nouveau réseau, sans qu'on ait séparé ses causes.
+- **Pédales : point faible.** À fond 56 % du temps, comme Nathan, mais pas aux mêmes moments (corrélation 0,3). En rejouant ses images avec une vitesse simulée, le conducteur retrouve mal où Nathan ralentit (corrélation 0,1 à 0,2). Risque : aller vite partout.
+- Mieux imiter hors du jeu a déjà donné une moins bonne conduite (étape 24) : seule la comparaison dans le jeu compte.
+
+**Corrections à la main, écartées (Nathan) :** impossible de prévoir assez tôt comment la voiture va taper. Le RL devra donc apprendre seul de ses chocs.
+
+**Suite :** `train_rl_reglages.py --volants model_rapide.pth model_conducteur_volant.pth model_conducteur.pth --depart model_rl_conduite.json --compare 90` : volant seul, puis volant et pédales, chacun contre la version actuelle. Le RL partira de la meilleure version. Point d'arrêt : si rien ne bat la version actuelle vers le 8 janvier, on la garde et on écrit le rapport.
 
 ## Où en est le projet
 

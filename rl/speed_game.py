@@ -8,6 +8,7 @@ import time
 import cv2
 import torch
 
+import conducteur
 import virage_loin
 from model import SteeringNet
 from processing import process_frame
@@ -110,8 +111,11 @@ class GameWorld:
         self.neutral, self.respawn = pad.neutral, pad.respawn
 
     def _load(self, path):
+        saved = torch.load(path, map_location=self.device)
+        if conducteur.is_driver(saved):
+            return conducteur.build(saved, self.device)
         model = SteeringNet().to(self.device)
-        model.load_state_dict(torch.load(path, map_location=self.device))
+        model.load_state_dict(saved)
         return model.eval()
 
     def use_steering(self, path):
@@ -137,8 +141,15 @@ class GameWorld:
         change = image_change(self.previous, processed) if self.previous is not None else None
         self.previous = processed
         image = torch.from_numpy(processed).permute(2, 0, 1).unsqueeze(0).to(self.device)
+        kmh, pedals = self.live.speed(), None
         with torch.no_grad():
-            steering, inside = self._run(self.steering_model, image)
+            if isinstance(self.steering_model, conducteur.DriverNet):
+                speed = torch.tensor([float("nan") if kmh is None else kmh], device=self.device)
+                steering, axis = self.steering_model.drive(image, speed)
+                steering, inside = steering[:, None], torch.zeros(1, 50, device=self.device)
+                pedals = axis.item() if self.steering_model.pedals else None
+            else:
+                steering, inside = self._run(self.steering_model, image)
             ahead, inside_ahead = self._run(self.ahead_model, image)
             values = torch.cat([steering[0], ahead[0], inside[0], inside_ahead[0]]).cpu().numpy()
             announced = float(values[1])
@@ -148,8 +159,8 @@ class GameWorld:
                 announced = STEER_STRAIGHT + turn * (STEER_TURN - STEER_STRAIGHT)
         road = self.analyzer.analyze(cv2.resize(frame, self.frame_size, interpolation=cv2.INTER_AREA),
                                      time.perf_counter(), SpeedReading(0.0, 0))  # Vitesse : voir vitesse_image.py
-        return Reading(float(values[0]), announced, self.live.speed(), road.road_left, road.road_right,
-                       change, values[2:], road.position)
+        return Reading(float(values[0]), announced, kmh, road.road_left, road.road_right,
+                       change, values[2:], road.position, pedals)
 
     def start_route(self, seed=None):
         """Relance la route `seed` à 0 km par les menus du jeu, ou une nouvelle si None. Retourne sa seed."""

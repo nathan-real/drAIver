@@ -335,6 +335,23 @@ def test_compare_wheels():
     assert [r[3] for r in rows[4::2]] == [r[3] for r in rows[5::2]] and text
 
 
+def test_compare_several_wheels():
+    """Deux nouveaux volants : deux comparaisons à la suite, chacune avec l'ancien. Échap arrête tout, pas seulement la première."""
+    wheels = ("a.pth", "b.pth", "c.pth")
+    with tempfile.TemporaryDirectory() as folder:
+        st.run(SettingsEnv(RouteWorld(3)), 0, 10, run_dir=folder, trial_km=0.5, wheels=wheels, **QUIET)
+        with open(os.path.join(folder, "trials.csv")) as file:
+            phases = [line.split(",")[0] for line in file][1:]
+        with open(os.path.join(folder, "verdict.txt"), encoding="utf-8") as file:
+            verdicts = file.read()
+    assert list(dict.fromkeys(phases)) == ["pont", "volant", "pont2", "volant2"], phases
+    assert "a.pth contre b.pth" in verdicts and "a.pth contre c.pth" in verdicts
+    with tempfile.TemporaryDirectory() as folder:
+        st.run(SettingsEnv(RouteWorld(3)), 0, 10, run_dir=folder, trial_km=0.5, wheels=wheels, control=StopAfter(1500), **QUIET)
+        with open(os.path.join(folder, "trials.csv")) as file:
+            assert not any(line.startswith(("pont2", "volant2")) for line in file)
+
+
 def test_luck():
     with tempfile.TemporaryDirectory() as folder:
         _, luck = st.run(SettingsEnv(RouteWorld(3)), 0, 0, run_dir=folder, trial_km=0.5, repeat=4, **QUIET)
