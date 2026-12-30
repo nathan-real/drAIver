@@ -26,6 +26,7 @@ class FakeGame:
     def __init__(self, state="route", images=None):
         self.images = images or {k: cv2.imread(os.path.join(FOLDER, f"ecran_{v}.jpg")) for k, v in SHOTS.items()}
         self.images["route"] = cv2.resize(cv2.imread("settings/capture_capot_2026-12-19_1280x720.png"), (1280, 720))
+        self.buttons = BUTTONS
         self.state, self.seed, self.km, self.focus, self.clip = state, "b03efa64", "3.3", None, "mes notes"
         self.time, self.loading, self.random, self.started, self.stop, self.deaf = 0.0, 0.0, iter(range(1, 99)), [], False, 0
         self.current = None  # (seed, km) de la partie en cours : « générer » est grisé si rien ne change
@@ -43,7 +44,7 @@ class FakeGame:
         if self.deaf:  # Clic ignoré par le jeu
             self.deaf -= 1
             return
-        for name, (cx, cy, w, h) in BUTTONS.get(self.state, {}).items():
+        for name, (cx, cy, w, h) in self.buttons.get(self.state, {}).items():
             if abs(x - cx) <= w and abs(y - cy) <= h:
                 break
         else:
@@ -135,6 +136,17 @@ def test_other_layout():
     game.images["accueil"] = big
     score, x, y, scale = menus(game).find("nouvelle_route")
     assert score > 0.8 and abs(x - 640) < 4 and abs(y - 391) < 4 and scale > 0.95
+
+
+def test_bigger_interface():
+    """Vraie capture du 30/12, interface du jeu agrandie : la seed ne doit pas être collée dans les km."""
+    for seed in ("c867a7b5", None):
+        game = FakeGame("generation")
+        game.images["generation"] = cv2.imread(os.path.join(FOLDER, "ecran_generation_interface_agrandie.png"))
+        game.buttons = {"generation": {"generer": (640, 630, 84, 30), "hasard": (1226, 618, 15, 15), "remise_a_zero": (1226, 666, 15, 15),
+                                       "seed": (1075, 618, 90, 10), "km": (1075, 666, 90, 10)}}
+        chosen = menus(game).start_route(seed)
+        assert chosen == (seed or "00000001") and game.started == [(chosen, "0")]
 
 
 def test_new_route_then_same_route():

@@ -19,6 +19,7 @@ import numpy as np
 FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "settings", "menus")
 SCALES = np.arange(0.55, 1.08, 0.04)  # 1 = capture en plein écran 1920 × 1080 ; 0,67 = même mise en page en 1280 × 720
 FOUND = 0.72  # Ressemblance minimale (1 = identique)
+DICE_ABOVE = 64  # Du bouton de remise à zéro au dé, juste au-dessus, en pixels de plein écran
 FIELD_LEFT = 172  # Du bouton rond au milieu de la zone de texte, à sa gauche, en pixels de plein écran
 MEASURE_ROUTES = {"6a461b66", "fcd12842"}  # Routes des chronos : jamais d'essai dessus
 SEED = re.compile(r"[0-9a-f]{8}")
@@ -133,7 +134,7 @@ class WindowsHands:
 
 
 def load_templates():
-    names = [*SCREENS, "menu_principal", "hasard", "remise_a_zero", "retour_au_jeu"]
+    names = [*SCREENS, "menu_principal", "remise_a_zero", "retour_au_jeu"]
     # np.fromfile : cv2.imread refuse les chemins avec accents sous Windows
     return {n: cv2.imdecode(np.fromfile(os.path.join(FOLDER, n + ".png"), np.uint8), cv2.IMREAD_GRAYSCALE) for n in names}
 
@@ -190,7 +191,11 @@ class GameMenus:
             raise Stopped
 
     def _click(self, name, dx=0.0, times=1):
-        score, x, y, scale = self.find(name)
+        # Le dé n'est pas cherché par son image : selon la taille de l'interface, son dessin change et la remise à zéro lui
+        # ressemble plus que lui-même (30/12 : seed collée dans les km). On le situe à partir de la remise à zéro.
+        score, x, y, scale = self.find("remise_a_zero" if name == "hasard" else name)
+        if name == "hasard":
+            y -= DICE_ABOVE * scale
         if score < FOUND:
             raise MenuError(f"Bouton « {name} » introuvable (ressemblance {score:.2f}).")
         self.hands.click(x + dx * scale, y, times)

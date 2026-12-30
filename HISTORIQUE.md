@@ -1527,6 +1527,11 @@ celles qui apparaissent ou disparaissent. Si le jeu reste visible sans avoir la 
 Testé avec de fausses sorties, et l'ouverture des vraies sorties du PC marche. Pas encore essayé avec Moonlight : il reste à
 vérifier que les chocs gardent la même force sur sa sortie son.
 
+**Seed collée dans les km (30/12).** L'interface du jeu avait été agrandie (échelle 0,67 → 0,75). Le dé y est dessiné autrement :
+ressemblance 0,59 avec son modèle, contre 0,77 pour la remise à zéro, prise à sa place. Le dé est maintenant situé à partir de la
+remise à zéro (reconnue à 0,97), juste au-dessus. Vraie capture ajoutée aux tests. Aucune mauvaise route n'a été lancée : la
+vérification de la seed bloquait.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
