@@ -1462,6 +1462,20 @@ Le vent hors de la route reste à 0,002 à la vitesse de l'IA. Un seul trajet, m
 
 **Décision :** réglage appris gardé, selon la règle fixée avant la comparaison. Restent les chronos sur `6a461b66` et `fcd12842`.
 
+**Chronos du 30/12 au soir** (`model_rl_conduite.json`, un trajet par route, chocs au son) :
+
+| Route | Règle 105 / 70 (23 et 24/12, chocs signalés avec F9, sans le son) | Réglage appris |
+|---|---|---|
+| `6a461b66`, 6,5 km | 5 min 02, 0 choc | 4 min 23, 7 chocs, 1 sortie (8 F9) |
+| `fcd12842`, 13 km | 9 min 52, 0 choc | 8 min 49, 12 chocs, 3 sorties (F9 non utilisé) |
+
+- **Plus rapide, mais environ 1 choc par km, contre 0,15 dans la comparaison sur 24 routes.** Nathan l'a vu en regardant : son impression est juste.
+- **Pas d'erreur de règle dans la comparaison :** la visée des 4 premiers essais, recalculée image par image, correspond à 100 % (à moins de 1 km/h) à la conduite notée, et pas du tout à l'autre. Volant noté dans la session et dans le fichier : `model_rapide.pth`.
+- Les routes de mesure sont plus sinueuses : 8 à 11 % du temps en virage serré, contre 5 % dans la comparaison.
+- **Non expliqué :** la règle tape 0,55 fois par km sur les routes au hasard, mais aucun choc n'a été signalé sur les routes de mesure. Elle n'y a jamais roulé avec l'écoute du son.
+
+**Suite :** refaire les deux chronos avec la règle et le son avant de conclure pour les routes sinueuses.
+
 ## Où en est le projet
 
 *À mettre à jour à chaque nouvelle étape.*
